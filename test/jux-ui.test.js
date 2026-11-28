@@ -213,6 +213,139 @@ describe('createListTab (F-35)', () => {
         expect(document.querySelector('.jux-things-items [data-jux-loading]')).not.toBeNull();
     });
 
+    // T2 (DR-037): the first page read ahead serves the first opening of the tab, and only the list it was read for.
+    // T2 (DR-037): the first page read ahead is painted at once, then checked against the server: nothing
+    // tells the page reliably that the watch state changed since the reading (manual test of phase 15).
+    function deferredClient() {
+        const answers = [];
+        const client = apiClient(null);
+        client.getJSON = vi.fn(() => new Promise((resolve, reject) => { answers.push({ resolve, reject }); }));
+        window.JellyfinAPI = {
+            cardBuilder: { getCardsHtml: (o) => o.items.map((it) => '<div class="card" data-id="' + it.Id + '"></div>').join('') },
+            getPortraitShape: () => 'portrait'
+        };
+        return { client, answers };
+    }
+    const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const names = () => [...document.querySelectorAll('.jux-things-items .card')].map((c) => c.getAttribute('data-id'));
+
+    it('paints the first page read ahead at once and asks the server again to check it', async () => {
+        mountPane();
+        const { client, answers } = deferredClient();
+        window.ApiClient = client;
+        const tab = makeTab();
+
+        tab.readAhead();
+        tab.readAhead();
+        expect(client.getJSON).toHaveBeenCalledTimes(1);
+        expect(client.getJSON).toHaveBeenCalledWith('JuxHomepage/Things/Items?userId=u1&sortBy=Name&sortOrder=Ascending&kind=All&startIndex=0&limit=50');
+        answers[0].resolve({ Items: [{ Id: 'a' }], TotalRecordCount: 1 });
+
+        tab.render();
+        await flush();
+        expect(names()).toEqual(['a']);
+        expect(client.getJSON).toHaveBeenCalledTimes(2);
+        window.JuxCore.forgetAhead();
+    });
+
+    it('leaves the list as painted when the server confirms the page read ahead', async () => {
+        mountPane();
+        const { client, answers } = deferredClient();
+        window.ApiClient = client;
+        const tab = makeTab();
+        tab.readAhead();
+        answers[0].resolve({ Items: [{ Id: 'a' }], TotalRecordCount: 1 });
+        tab.render();
+        await flush();
+        const painted = document.querySelector('.jux-things-items .card');
+
+        answers[1].resolve({ Items: [{ Id: 'a' }], TotalRecordCount: 1 });
+        await flush();
+
+        expect(document.querySelector('.jux-things-items .card')).toBe(painted);
+        window.JuxCore.forgetAhead();
+    });
+
+    it('paints the list again when the server no longer agrees with the page read ahead', async () => {
+        mountPane();
+        const { client, answers } = deferredClient();
+        window.ApiClient = client;
+        const tab = makeTab();
+        tab.readAhead();
+        answers[0].resolve({ Items: [{ Id: 'a' }], TotalRecordCount: 1 });
+        tab.render();
+        await flush();
+
+        answers[1].resolve({ Items: [{ Id: 'b' }, { Id: 'a' }], TotalRecordCount: 2 });
+        await flush();
+
+        expect(names()).toEqual(['b', 'a']);
+        window.JuxCore.forgetAhead();
+    });
+
+    it('keeps the page read ahead on screen when the check fails, and shows the server answer when it comes first', async () => {
+        mountPane();
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const { client, answers } = deferredClient();
+        window.ApiClient = client;
+        const tab = makeTab();
+        tab.readAhead();
+        answers[0].resolve({ Items: [{ Id: 'a' }], TotalRecordCount: 1 });
+        tab.render();
+        await flush();
+        answers[1].reject(new Error('down'));
+        await flush();
+        expect(names()).toEqual(['a']);
+        expect(document.querySelector('.jux-error-state')).toBeNull();
+
+        tab.readAhead();
+        tab.render();
+        answers[3].resolve({ Items: [{ Id: 'fresh' }], TotalRecordCount: 1 });
+        await flush();
+        answers[2].resolve({ Items: [{ Id: 'old' }], TotalRecordCount: 1 });
+        await flush();
+        expect(names()).toEqual(['fresh']);
+        errorSpy.mockRestore();
+        window.JuxCore.forgetAhead();
+    });
+
+    // R11: a sub-pane is shown by its hidden attribute, under the open pane of its tab.
+    it('reads nothing ahead for a list that is on screen, and reads one that is hidden', () => {
+        document.documentElement.lang = 'en';
+        document.body.innerHTML = '<div id="jux-tab-owner" class="is-active"><div id="jux-tab-things"><div class="sections"></div></div></div>';
+        window.ApiClient = apiClient(new Promise(() => {}));
+        const tab = makeTab();
+        tab.render();
+        expect(window.ApiClient.getJSON).toHaveBeenCalledTimes(1);
+
+        tab.readAhead();
+        expect(window.ApiClient.getJSON).toHaveBeenCalledTimes(1);
+
+        document.getElementById('jux-tab-things').hidden = true;
+        tab.readAhead();
+        expect(window.ApiClient.getJSON).toHaveBeenCalledTimes(2);
+
+        window.JuxCore.forgetAhead();
+        document.getElementById('jux-tab-things').hidden = false;
+        document.getElementById('jux-tab-owner').classList.remove('is-active');
+        tab.readAhead();
+        expect(window.ApiClient.getJSON).toHaveBeenCalledTimes(3);
+        window.JuxCore.forgetAhead();
+    });
+
+    it('does not serve a list sorted another way from the first page read ahead', () => {
+        mountPane();
+        window.ApiClient = apiClient(new Promise(() => {}));
+        const tab = makeTab();
+
+        tab.readAhead();
+        tab.state.sortOrder = 'Descending';
+        tab.render();
+
+        expect(window.ApiClient.getJSON).toHaveBeenCalledTimes(2);
+        window.JuxCore.forgetAhead();
+    });
+
     it('lets the tab fill a header between the title and the controls (F-58)', () => {
         mountPane();
         window.ApiClient = apiClient(new Promise(() => {}));

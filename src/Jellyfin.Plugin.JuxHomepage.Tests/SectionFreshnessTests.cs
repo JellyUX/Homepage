@@ -299,6 +299,63 @@ public sealed class SectionFreshnessTests : IDisposable
         Assert.Single(cached!);
     }
 
+    [Fact]
+    public async Task WatchStateChange_DuringABackgroundRebuild_RebuildsTheLayoutAgain()
+    {
+        // The rebuild a first change queued has probed the row as empty when a second change gives it an item.
+        using var probing = new ManualResetEventSlim(false);
+        using var release = new ManualResetEventSlim(false);
+        var inProgress = 0;
+        var hold = false;
+        var service = ServiceWithRow("jux.test.resume", FreshnessLevel.Direct, () =>
+        {
+            var seen = inProgress;
+            if (hold)
+            {
+                hold = false;
+                probing.Set();
+                release.Wait(TimeSpan.FromSeconds(10));
+            }
+
+            return seen;
+        });
+        await StartListener(service);
+        Assert.Empty((await service.GetWidgetsForUser(_user, page: 0, lang: "en", CancellationToken.None)).Sections);
+
+        hold = true;
+        Save(_user, UserDataSaveReason.TogglePlayed);
+        Assert.True(probing.Wait(TimeSpan.FromSeconds(10)));
+        inProgress = 1;
+        Save(_user, UserDataSaveReason.PlaybackFinished);
+        release.Set();
+
+        // The second rebuild is queued by the first one as it ends: waited for by its result.
+        var rebuilt = SpinWait.SpinUntil(
+            () => _sessionCache.TryGet(_user, "en", Ttl, out var cached, out _) && cached!.Count == 1,
+            TimeSpan.FromSeconds(5));
+        await service.WhenIdleForTesting();
+        Assert.True(rebuilt, "the layout was not rebuilt after the change that came during the rebuild");
+    }
+
+    [Fact]
+    public async Task WatchStateChange_RebuildsTheLayoutOfEveryLanguageTheUserHolds()
+    {
+        var inProgress = 0;
+        var service = ServiceWithRow("jux.test.resume", FreshnessLevel.Direct, () => inProgress);
+        await StartListener(service);
+        Assert.Empty((await service.GetWidgetsForUser(_user, page: 0, lang: "fr", CancellationToken.None)).Sections);
+        Assert.Empty((await service.GetWidgetsForUser(_user, page: 0, lang: "en", CancellationToken.None)).Sections);
+
+        inProgress = 1;
+        Save(_user, UserDataSaveReason.PlaybackFinished);
+        await service.WhenIdleForTesting();
+
+        Assert.True(_sessionCache.TryGet(_user, "fr", Ttl, out var french, out _));
+        Assert.Single(french!);
+        Assert.True(_sessionCache.TryGet(_user, "en", Ttl, out var english, out _));
+        Assert.Single(english!);
+    }
+
     private WidgetService ServiceWithRow(string type, FreshnessLevel level, Func<int> itemCount)
     {
         var widget = new Mock<IWidget>();

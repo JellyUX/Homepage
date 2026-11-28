@@ -77,12 +77,34 @@
     var STATISTICS_TTL_MS = 60000;
     var _statistics = null;
 
-    function getStatistics(userId) {
-        if (_statistics && _statistics.userId === userId && Date.now() - _statistics.at < STATISTICS_TTL_MS) {
-            return _statistics.promise;
+    function _statisticsUrl(userId) {
+        return window.ApiClient.getUrl('JuxHomepage/Statistics', { userId: userId });
+    }
+
+    function _heldStatistics(userId) {
+        return _statistics && _statistics.userId === userId && Date.now() - _statistics.at < STATISTICS_TTL_MS ? _statistics : null;
+    }
+
+    // T2: the Statistics answer read ahead of the tab, unless the one of the last minute is still held.
+    function readStatisticsAhead() {
+        var userId = _currentUserId();
+        if (userId && !_heldStatistics(userId)) {
+            readAhead(_statisticsUrl(userId));
         }
-        var entry = { userId: userId, at: Date.now() };
-        entry.promise = fetchWithTimeout(window.ApiClient, window.ApiClient.getUrl('JuxHomepage/Statistics', { userId: userId }))
+    }
+
+    function getStatistics(userId) {
+        var held = _heldStatistics(userId);
+        if (held) {
+            return held.promise;
+        }
+        var url = _statisticsUrl(userId);
+        var ahead = _takeAheadEntry(url);
+        if (ahead && Date.now() - ahead.at >= STATISTICS_TTL_MS) {
+            ahead = null;
+        }
+        var entry = { userId: userId, at: ahead ? ahead.at : Date.now() };
+        entry.promise = (ahead ? ahead.promise : fetchWithTimeout(window.ApiClient, url))
             .catch(function (err) {
                 if (_statistics === entry) {
                     _statistics = null;
@@ -92,6 +114,127 @@
         _statistics = entry;
         return entry.promise;
     }
+
+    // T2 (DR-037): the first page of each JellyUX tab is read when the browser idles after the home page
+    // is shown, so the first opening of a tab only renders. An answer is kept per URL (which names the
+    // user) for AHEAD_MS, for the user and language it was read for, and handed out once; a failure is
+    // not kept. The reserve is emptied when the page leaves the home route and each time the home script
+    // says the home page is shown: at its mount, and when Jellyfin reads a row again because the user data
+    // changed (a play, a mark, the watchlist, on this device or another). The tabs are then read again
+    // AHEAD_SETTLE_MS later: the server brings its tab caches up to date two seconds after a play or a
+    // mark (TabCachesUpdateListener). Tests: jux-core.test.js "tab data read ahead".
+    var AHEAD_MS = 300000;
+    var AHEAD_SETTLE_MS = 3000;
+    var AHEAD_IDLE_TIMEOUT_MS = 2000;
+    var AHEAD_IDLE_FALLBACK_MS = 200;
+    var _ahead = {};
+    var _aheadReaders = [];
+    var _homeShown = false;
+    var _aheadTimer = null;
+    var _aheadRun = 0;
+    var _aheadWatched = false;
+
+    function forgetAhead() {
+        _ahead = {};
+    }
+
+    function readAhead(url) {
+        var userId = _currentUserId();
+        if (!userId || _ahead[url]) {
+            return;
+        }
+        // A route change made with history.pushState raises no hashchange: the page content changing off the
+        // home route empties the reserve too.
+        if (!_aheadWatched) {
+            _aheadWatched = true;
+            onDomMutation(function () {
+                if (!_onHomeRoute()) {
+                    forgetAhead();
+                }
+            });
+        }
+        var entry = { userId: userId, lang: resolveLang(), at: Date.now() };
+        entry.promise = fetchWithTimeout(window.ApiClient, url);
+        entry.promise.catch(function () {
+            if (_ahead[url] === entry) {
+                delete _ahead[url];
+            }
+        });
+        _ahead[url] = entry;
+    }
+
+    function _takeAheadEntry(url) {
+        var entry = _ahead[url];
+        if (!entry) {
+            return null;
+        }
+        delete _ahead[url];
+        var usable = entry.userId === _currentUserId() && entry.lang === resolveLang() && Date.now() - entry.at < AHEAD_MS;
+        return usable ? entry : null;
+    }
+
+    function takeAhead(url) {
+        var entry = _takeAheadEntry(url);
+        return entry ? entry.promise : null;
+    }
+
+    function _onHomeRoute() {
+        var hash = window.location.hash || '';
+        return hash === '' || hash === '#/' || /^#!?\/home(\.html)?([/?&]|$)/i.test(hash);
+    }
+
+    function _runAheadReaders() {
+        if (!_homeShown) {
+            return;
+        }
+        _homeShown = false;
+        if (!_currentUserId() || isOffForUser() || !_onHomeRoute() ||
+            document.documentElement.classList.contains('layout-tv')) {
+            return;
+        }
+        _aheadReaders.forEach(function (reader) { reader(); });
+    }
+
+    function _scheduleAhead() {
+        if (!_homeShown || _aheadReaders.length === 0) {
+            return;
+        }
+        // A read already waiting for the browser to idle is outdated by a later call: only the last one runs.
+        var run = ++_aheadRun;
+        var read = function () {
+            if (run === _aheadRun) {
+                _runAheadReaders();
+            }
+        };
+        clearTimeout(_aheadTimer);
+        _aheadTimer = setTimeout(function () {
+            if (typeof window.requestIdleCallback === 'function') {
+                window.requestIdleCallback(read, { timeout: AHEAD_IDLE_TIMEOUT_MS });
+            } else {
+                setTimeout(read, AHEAD_IDLE_FALLBACK_MS);
+            }
+        }, AHEAD_SETTLE_MS);
+    }
+
+    // A tab script names how its first page is read ahead; the tab scripts load after the home script.
+    function readTabsAhead(reader) {
+        _aheadReaders.push(reader);
+        _scheduleAhead();
+    }
+
+    // The home script says a row of the home page has its answer: the first one of a mount, and any row
+    // Jellyfin reads again.
+    function homeShown() {
+        forgetAhead();
+        _homeShown = true;
+        _scheduleAhead();
+    }
+
+    window.addEventListener('hashchange', function () {
+        if (!_onHomeRoute()) {
+            forgetAhead();
+        }
+    });
 
     // A JSON request that rejects after ms without an answer (FIAB-08, 15 s); a late answer is dropped
     // (test: jux-core.test.js "fetchWithTimeout"). The request leaves at once, as a bare getJSON would, and
@@ -559,6 +702,12 @@
         getItem: getItem,
         getIncludedIn: getIncludedIn,
         getStatistics: getStatistics,
+        readAhead: readAhead,
+        takeAhead: takeAhead,
+        forgetAhead: forgetAhead,
+        readTabsAhead: readTabsAhead,
+        readStatisticsAhead: readStatisticsAhead,
+        homeShown: homeShown,
         fetchWithTimeout: fetchWithTimeout,
         observeCardImages: observeCardImages,
         resolveLang: resolveLang,

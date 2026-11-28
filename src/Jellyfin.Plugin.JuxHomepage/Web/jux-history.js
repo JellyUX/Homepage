@@ -143,6 +143,8 @@
         header: _renderTiles
     });
 
+    window.JuxCore.readTabsAhead(window.juxHistory.readAhead);
+
     // -------------------------------------------------------------------------
     // History tab (FEAT-03): the Movies list above and the Series progress of jux-progress.js, as two
     // sub-tabs of one home tab. A sub-tab reads its list only when it is opened; the one shown is kept

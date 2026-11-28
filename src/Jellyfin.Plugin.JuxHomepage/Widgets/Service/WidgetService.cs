@@ -45,7 +45,7 @@ public sealed class WidgetService
     private readonly ConcurrentDictionary<SectionId, byte> _queuedSectionReads = new();
     private readonly ConcurrentDictionary<Task, byte> _backgroundRebuilds = new();
     private readonly ConcurrentDictionary<Guid, long> _watchChanges = new();
-    private readonly ConcurrentDictionary<Guid, string> _cachedLanguages = new();
+    private readonly ConcurrentDictionary<Guid, ConcurrentDictionary<string, byte>> _cachedLanguages = new();
     private readonly SemaphoreSlim _rebuildGate = new(1, 1);
     private readonly SemaphoreSlim _sectionReadGate = new(1, 1);
     private readonly IWidgetRegistry _registry;
@@ -321,7 +321,7 @@ public sealed class WidgetService
             if (keepInMemory)
             {
                 _sessionCache.Set(key.UserId, lang, build.Descriptors, version);
-                _cachedLanguages[key.UserId] = key.Lang;
+                _cachedLanguages.GetOrAdd(key.UserId, _ => new ConcurrentDictionary<string, byte>(StringComparer.Ordinal))[key.Lang] = 0;
             }
 
             if (build.Computed is { } computed)
@@ -370,6 +370,7 @@ public sealed class WidgetService
 
         var rebuild = Task.Run(async () =>
         {
+            var watchChanges = _watchChanges.GetValueOrDefault(userId);
             try
             {
                 await _rebuildGate.WaitAsync().ConfigureAwait(false);
@@ -397,6 +398,12 @@ public sealed class WidgetService
                 _queuedRebuilds.TryRemove(key, out _);
                 Interlocked.Decrement(ref _queuedRebuildCount);
             }
+
+            // A change that came while this rebuild held its place in the queue could queue none of its own.
+            if (_watchChanges.GetValueOrDefault(userId) != watchChanges)
+            {
+                RebuildIfDirectRowLeftOut(userId, key.Item2);
+            }
         });
         TrackBackground(rebuild);
     }
@@ -410,9 +417,12 @@ public sealed class WidgetService
     public void WatchStateChanged(Guid userId)
     {
         _watchChanges.AddOrUpdate(userId, 1, (_, changes) => changes + 1);
-        if (_cachedLanguages.TryGetValue(userId, out var lang))
+        if (_cachedLanguages.TryGetValue(userId, out var languages))
         {
-            RebuildIfDirectRowLeftOut(userId, lang);
+            foreach (var lang in languages.Keys)
+            {
+                RebuildIfDirectRowLeftOut(userId, lang);
+            }
         }
     }
 

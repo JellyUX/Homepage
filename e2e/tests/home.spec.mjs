@@ -11,6 +11,17 @@ const NATIVE_ROUTED = [
     'jux-native-recently-added-episodes'
 ];
 
+// T2 (DR-037): the first page of each JellyUX tab is read once the home page is shown and the browser idles.
+const TAB_READS = ['/JuxHomepage/MovieHistory/Items', '/JuxHomepage/Statistics', '/JuxHomepage/Watchlist/Items'];
+const LIVE_READS = ['/JuxHomepage/Section/jux.native.watchlist', '/Shows/NextUp', '/UserItems/Resume'];
+
+/** Waits until the three tab reads sent after the home page have left, counted from a mark. */
+async function tabsReadAhead(requests, from = 0) {
+    for (const path of TAB_READS) {
+        await expect.poll(() => requests.since(from).filter((r) => r.path.endsWith(path)).length, { timeout: 15000 }).toBe(1);
+    }
+}
+
 /** Records the long animation frames over 50 ms whose scripts include a JellyUX asset. */
 async function watchJuxLongFrames(page) {
     await page.addInitScript(() => {
@@ -50,7 +61,9 @@ test('the home page reads each JellyUX section once, plus the layout and the wat
     expect(requests.count(/\/JuxHomepage\/Sections$/)).toBe(1);
     expect(sectionPaths.sort()).toEqual(throughSection.sort());
     expect(requests.count(/\/JuxHomepage\/Watchlist\/Ids$/)).toBe(1);
-    expect(requests.since().filter((r) => r.kind === 'jux').length).toBe(2 + throughSection.length);
+    // Then the first page of each JellyUX tab, read once when the browser idles (T2, DR-037).
+    await tabsReadAhead(requests);
+    expect(requests.since().filter((r) => r.kind === 'jux').length).toBe(2 + throughSection.length + TAB_READS.length);
     // The native section queries (A-08): one library views read, one per native-routed section.
     const recentlyAdded = sections.filter((s) => s.startsWith('jux-native-recently-added-')).length;
     expect(requests.count(/\/(UserViews|Views)$/)).toBe(1);
@@ -99,6 +112,7 @@ test('coming back to the home page within the app issues no JellyUX or home sect
     const requests = trackJuxRequests(page);
     await login(page, env.admin);
     await loadedSections(page);
+    await tabsReadAhead(requests);
 
     const before = requests.mark();
     await page.evaluate(() => { location.hash = '#/movies'; });
@@ -112,13 +126,101 @@ test('coming back to the home page within the app issues no JellyUX or home sect
     // scroll is budgeted by navigation.spec.mjs (FIAB-01).
     // Jellyfin 12 mounts a new home view on the way back: JellyUX paints the layout and the rows it read
     // in the last 5 min again with no request, and reads the live rows only, once each (COMPAT-11,
-    // DR-026: Continue Watching and Next Up for V17, the watchlist the page left could change).
+    // DR-026: Continue Watching and Next Up for V17, the watchlist the page left could change), then the
+    // first page of each tab again (T2: what was read ahead is dropped when the home page is shown again).
     const live = JELLYFIN_12
-        ? ['GET /JuxHomepage/Section/jux.native.watchlist', 'GET /Shows/NextUp', 'GET /UserItems/Resume']
+        ? [...LIVE_READS, ...TAB_READS].map((path) => 'GET ' + path).sort()
         : [];
     const seen = requests.since(before).filter((r) => r.kind !== 'library');
     expect(seen.map((r) => `${r.method} ${r.path}`).sort()).toEqual(live);
     expect(requests.duplicates(before)).toEqual([]);
+});
+
+// C8: the way back from a detail page, the trip a user makes most. Jellyfin 12 mounts a new home view:
+// no Sections request, the live rows once each, then the tab reads; Jellyfin 10.11 keeps the view.
+test('coming back from a detail page reads the live rows only, and no layout (C8, DR-026)', async ({ page }) => {
+    const requests = trackJuxRequests(page);
+    await login(page, env.admin);
+    await loadedSections(page);
+    await tabsReadAhead(requests);
+    const movies = await apiGet(env.admin, `/Items?recursive=true&includeItemTypes=Movie&limit=1&userId=${env.admin.id}`);
+
+    await page.evaluate((id) => { location.hash = `#/details?id=${id}&serverId=${window.ApiClient.serverId()}`; }, movies.Items[0].Id);
+    await expect(page).toHaveURL(/#\/details/);
+    await page.waitForTimeout(3000);
+    const before = requests.mark();
+    await page.goBack();
+    await expect(page.locator('.homeSectionsContainer.jux-homepage-active .jux-widget-section').first()).toBeVisible();
+    if (JELLYFIN_12) {
+        await tabsReadAhead(requests, before);
+    }
+    await page.waitForTimeout(2000);
+
+    // Jellyfin 12 gives the home page back at a scroll position of its own: the rows off screen are read
+    // when they come near it, so the top rows are brought back before the count.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const allowed = JELLYFIN_12 ? [...LIVE_READS, ...TAB_READS] : [];
+    if (JELLYFIN_12) {
+        for (const path of LIVE_READS) {
+            await expect.poll(() => requests.since(before).filter((r) => r.path.endsWith(path)).length, { message: path }).toBe(1);
+        }
+    }
+    await page.waitForTimeout(2000);
+
+    const seen = requests.since(before).filter((r) => r.kind !== 'library');
+    expect(seen.map((r) => `${r.method} ${r.path}`).sort()).toEqual(allowed.map((path) => 'GET ' + path).sort());
+    expect(requests.duplicates(before)).toEqual([]);
+    expect(requests.count(/\/JuxHomepage\/Sections$/i, before)).toBe(0);
+});
+
+// T2 (DR-037): a tab opened after the home page idled paints the page read ahead without waiting for the
+// server, which it still asks once to check that page.
+for (const [name, tab, pane, path] of [
+    ['Watchlist', TABS[0], '#jux-tab-watchlist', '/JuxHomepage/Watchlist/Items'],
+    ['History', TABS[1], '#jux-tab-history-movies', '/JuxHomepage/MovieHistory/Items']
+]) {
+    test(`the first opening of the ${name} tab paints the page read ahead before the server answers (T2)`, async ({ page }) => {
+        const requests = trackJuxRequests(page);
+        await login(page, env.admin);
+        await loadedSections(page);
+        await tabsReadAhead(requests);
+
+        // The answer to the tab's own request is held back: what shows meanwhile was read ahead.
+        await page.route((url) => url.pathname.endsWith(path), async (route) => {
+            await new Promise((resolve) => setTimeout(resolve, 4000));
+            await route.continue();
+        });
+        const before = requests.mark();
+        await openTab(page, tab);
+        const list = page.locator(`${pane}:visible`).first();
+        await expect(list.locator('.card, .jux-empty-state').first()).toBeVisible({ timeout: 2000 });
+        await expect(list.locator('[data-jux-loading]')).toHaveCount(0);
+
+        await expect.poll(() => requests.since(before).filter((r) => r.path.endsWith(path)).length).toBe(1);
+    });
+}
+
+// Found by the manual test of phase 15: Jellyfin 12 reads no home row again after a title is marked played, so
+// nothing told the page that the history read ahead was outdated.
+test('a tab opened after a watch state change shows the change, not the page read ahead (T2)', async ({ page }) => {
+    const requests = trackJuxRequests(page);
+    await login(page, env.admin);
+    await loadedSections(page);
+    await tabsReadAhead(requests);
+    // A title with no playback under way: marking it played then unplayed leaves the home rows as they were.
+    const movies = await apiGet(env.admin, `/Items?recursive=true&includeItemTypes=Movie&filters=IsUnplayed&enableUserData=true&userId=${env.admin.id}`);
+    const movie = movies.Items.find((item) => !item.UserData?.PlaybackPositionTicks).Id;
+
+    try {
+        await page.evaluate((id) => window.ApiClient.markPlayed(window.ApiClient.getCurrentUserId(), id, new Date()), movie);
+        // The server brings its tab caches up to date two seconds after the change.
+        await page.waitForTimeout(3500);
+        await openTab(page, TABS[1]);
+
+        await expect(page.locator(`#jux-tab-history-movies:visible .card[data-id="${movie}"]`).first()).toBeVisible();
+    } finally {
+        await page.evaluate((id) => window.ApiClient.markUnplayed(window.ApiClient.getCurrentUserId(), id), movie);
+    }
 });
 
 test('an open detail page issues no JellyUX request once loaded, for 30 s (PROC-03.a)', async ({ page }) => {

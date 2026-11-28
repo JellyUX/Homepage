@@ -58,6 +58,16 @@
     // List tab (TODO_V4.md 5.1, F-35)
     // -------------------------------------------------------------------------
 
+    // Whether an element sits under one the hidden attribute takes off the screen (a sub-pane).
+    function _underHidden(element) {
+        for (var node = element; node; node = node.parentElement) {
+            if (node.hidden) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // One card-grid list of the home page (Watchlist, and the Movies and Series sub-tabs of History): delegated click on its tab
     // button, a title with sort and filter buttons, then the rows of one JellyUX endpoint rendered
     // by Jellyfin's cardBuilder. config:
@@ -134,25 +144,66 @@
                 tab.loadPage(tab._list);
             },
 
-            loadPage: function (list) {
-                var query = { userId: list.userId, sortBy: tab.state.sortBy, sortOrder: tab.state.sortOrder };
+            pageUrl: function (userId, startIndex) {
+                var query = { userId: userId, sortBy: tab.state.sortBy, sortOrder: tab.state.sortOrder };
                 filters.forEach(function (filter) { query[filter.key] = tab.state[filter.key]; });
                 if (tab.state.searchTerm) {
                     query.searchTerm = tab.state.searchTerm;
                 }
-                query.startIndex = list.rows.length;
+                query.startIndex = startIndex;
                 query.limit = PAGE_SIZE;
+                return window.ApiClient.getUrl(config.endpoint, query);
+            },
 
-                window.JuxCore.fetchWithTimeout(window.ApiClient, window.ApiClient.getUrl(config.endpoint, query)).then(function (result) {
-                    if (tab._list !== list) {
+            // T2: reads the first page of the list as it stands before the tab is opened; loadPage uses
+            // that answer once when it asks for the same URL. A list on screen has read it already: its
+            // rows are in the document, under no hidden sub-pane, in the open pane of a tab.
+            readAhead: function () {
+                var userId = window.ApiClient && window.ApiClient.getCurrentUserId();
+                var items = tab._list && tab._list.items;
+                var onScreen = !!items && items.isConnected && !_underHidden(items) && !!items.closest('.is-active');
+                if (userId && !onScreen) {
+                    window.JuxCore.readAhead(tab.pageUrl(userId, 0));
+                }
+            },
+
+            // T2: a first page read ahead is painted at once, then the server is asked as usual: nothing tells
+            // the page reliably that the watch state changed since the reading. The server answer replaces
+            // what was painted only when it differs; when it fails, the page read ahead stays on screen.
+            loadPage: function (list) {
+                var url = tab.pageUrl(list.userId, list.rows.length);
+                var from = list.rows.length;
+                var ahead = window.JuxCore.takeAhead(url);
+                var painted = null;
+                var paint = function (result) {
+                    var text = JSON.stringify(result || null);
+                    if (tab._list !== list || text === painted) {
                         return;
                     }
-                    var firstNew = list.rows.length;
-                    list.rows = list.rows.concat((result && result.Items) || []);
+                    painted = text;
+                    list.rows = list.rows.slice(0, from).concat((result && result.Items) || []);
                     list.total = Math.max((result && result.TotalRecordCount) || 0, list.rows.length);
                     tab.renderRows(list.items, list.rows, list.lang);
-                    tab.renderFooter(list, firstNew);
-                }).catch(function (err) {
+                    tab.renderFooter(list, from);
+                };
+                var answered = false;
+                var request = window.JuxCore.fetchWithTimeout(window.ApiClient, url).then(function (result) {
+                    answered = true;
+                    paint(result);
+                });
+                if (ahead) {
+                    ahead.then(function (result) {
+                        if (!answered) {
+                            paint(result);
+                        }
+                    }).catch(function () {});
+                }
+
+                request.catch(function (err) {
+                    if (painted !== null) {
+                        console.error('[JellyUX] ' + config.logName + ' check failed:', err);
+                        return;
+                    }
                     console.error('[JellyUX] ' + config.logName + ' fetch failed:', err);
                     if (tab._list !== list) {
                         return;

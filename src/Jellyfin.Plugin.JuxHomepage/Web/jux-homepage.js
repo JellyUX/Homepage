@@ -61,6 +61,17 @@
         return _memory === memory && Date.now() - memory.at < MEMORY_MS;
     }
 
+    // Whether the layout kept in memory left a live row out (no title in progress yet, an empty watchlist):
+    // the server brings the row back as soon as it has items (DR-032), so that layout is asked for again
+    // on the way back instead of hiding the row for MEMORY_MS.
+    function _lacksLiveRow(memory) {
+        var types = {};
+        Object.keys(memory.pages).forEach(function (page) {
+            (memory.pages[page].Sections || []).forEach(function (descriptor) { types[descriptor.WidgetType] = true; });
+        });
+        return LIVE_ROWS.some(function (type) { return !types[type]; });
+    }
+
     function _rowKey(descriptor) {
         return descriptor.SectionKey || descriptor.WidgetType + '|' + (descriptor.AdditionalData || '');
     }
@@ -270,6 +281,7 @@
         // emptied (destroySections), so every call starts from a blank container.
         elem.innerHTML = _skeletonHtml();
         elem.classList.add('homeSectionsContainer', 'jux-homepage-active');
+        delete elem.dataset.juxShown;
         var rowObserver = _rowObservers && _rowObservers.get(elem);
         if (rowObserver) {
             rowObserver.disconnect();
@@ -296,6 +308,9 @@
     function _loadPage(elem, apiClient, userId, userSettings, page, onFirstPageFailure) {
         var lang = document.documentElement.lang || 'en';
         var memory = _memoryOf(userId, lang);
+        if (page === 0 && memory.pages[0] && _lacksLiveRow(memory)) {
+            memory.pages = {};
+        }
         var kept = memory.pages[page];
         var ahead = page === 0 ? _takePreload(userId, lang) : null;
         var read = function () {
@@ -469,7 +484,7 @@
 
         var cardsHtml = _makeGetItemsHtml(descriptor, shapeFn, useEpisodeImages);
         itemsContainer._juxShape = SKELETON_SHAPES[descriptor.ViewMode];
-        itemsContainer.fetchData = _guardFetchData(_keptFetchData(_makeFetchData(apiClient, userId, descriptor), descriptor, memory, first), descriptor);
+        itemsContainer.fetchData = _tellShown(elem, _guardFetchData(_keptFetchData(_makeFetchData(apiClient, userId, descriptor), descriptor, memory, first), descriptor));
         itemsContainer.getItemsHtml = _guardGetItemsHtml(cardsHtml);
         itemsContainer.parentContainer = sectionEl;
         itemsContainer.addEventListener('click', _onSectionRetry);
@@ -601,6 +616,30 @@
             return (read || fetchData()).then(function (result) {
                 if (!live) {
                     memory.rows[key] = result;
+                }
+                return result;
+            });
+        };
+    }
+
+    // T2: the first row of a mount that has its answer tells the core the home page is on screen, and so
+    // does a row Jellyfin reads again (data-monitor: the user data changed); the tab data is read ahead
+    // from there (JuxCore.homeShown). A row that failed says nothing.
+    function _tellShown(elem, fetchData) {
+        var read = false;
+        return function () {
+            var again = read;
+            read = true;
+            return fetchData.call(this).then(function (result) {
+                var failed = !!result && !!result.Items && result.Items[0] === SECTION_ERROR;
+                if (!failed && (again || !elem.dataset.juxShown)) {
+                    elem.dataset.juxShown = '1';
+                    _mark('jux:home-shown');
+                    try {
+                        window.JuxCore.homeShown();
+                    } catch (err) {
+                        console.error('[JellyUX] Tab read ahead failed to start:', err);
+                    }
                 }
                 return result;
             });

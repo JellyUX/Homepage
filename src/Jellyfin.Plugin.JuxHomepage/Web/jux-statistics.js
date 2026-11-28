@@ -133,6 +133,7 @@
     }
 
     window.juxStatistics.init();
+    window.JuxCore.readTabsAhead(window.JuxCore.readStatisticsAhead);
 
     // Guarded UMD-lite export (same convention as jux-watchlist.js), so Vitest can exercise the pure
     // functions directly without a real browser/DOM.

@@ -618,3 +618,287 @@ describe('loadLater (PERF-10.b)', () => {
         script.setAttribute('data-test-later', '');
     });
 });
+
+// T2 (DR-037): the first page of each JellyUX tab is read when the browser idles after the home page,
+// kept for the user and language it was read for, and used once by the first opening of the tab.
+describe('tab data read ahead (T2)', () => {
+    const URL = 'JuxHomepage/Watchlist/Items?userId=ahead1';
+
+    function client(userId, getJSON) {
+        window.ApiClient = { getCurrentUserId: () => userId, getUrl: (route, query) => route + '?userId=' + query.userId, getJSON };
+        return getJSON;
+    }
+
+    afterEach(() => {
+        juxCore.forgetAhead();
+        vi.useRealTimers();
+        delete window.ApiClient;
+        document.documentElement.lang = '';
+        document.documentElement.className = '';
+        document.body.innerHTML = '';
+        window.location.hash = '';
+    });
+
+    it('hands the answer read ahead to one reader, then nothing', async () => {
+        const getJSON = client('ahead1', vi.fn().mockResolvedValue({ Items: [1] }));
+
+        juxCore.readAhead(URL);
+        juxCore.readAhead(URL);
+
+        expect(getJSON).toHaveBeenCalledTimes(1);
+        await expect(juxCore.takeAhead(URL)).resolves.toEqual({ Items: [1] });
+        expect(juxCore.takeAhead(URL)).toBeNull();
+        expect(juxCore.takeAhead('JuxHomepage/Other?userId=ahead1')).toBeNull();
+    });
+
+    it('keeps nothing for another user, another language, or after five minutes', () => {
+        vi.useFakeTimers();
+        document.documentElement.lang = 'en';
+        client('ahead1', vi.fn().mockResolvedValue({}));
+
+        juxCore.readAhead(URL);
+        client('ahead2', vi.fn());
+        expect(juxCore.takeAhead(URL)).toBeNull();
+
+        client('ahead1', vi.fn().mockResolvedValue({}));
+        juxCore.readAhead(URL);
+        document.documentElement.lang = 'fr';
+        expect(juxCore.takeAhead(URL)).toBeNull();
+
+        juxCore.readAhead(URL);
+        vi.advanceTimersByTime(300000);
+        expect(juxCore.takeAhead(URL)).toBeNull();
+    });
+
+    it('reads nothing without a user and keeps no failure', async () => {
+        const none = client(null, vi.fn());
+        juxCore.readAhead(URL);
+        expect(none).not.toHaveBeenCalled();
+
+        client('ahead1', vi.fn().mockRejectedValue(new Error('down')));
+        juxCore.readAhead(URL);
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(juxCore.takeAhead(URL)).toBeNull();
+    });
+
+    // R11: scrolling a touch screen starts on a card; only what the page is told changes the reserve.
+    it('keeps what was read ahead when a card is pressed', () => {
+        client('ahead1', vi.fn().mockResolvedValue({}));
+        document.body.innerHTML = '<div class="card"><button id="inside"></button></div>';
+
+        juxCore.readAhead(URL);
+        document.getElementById('inside').dispatchEvent(new Event('pointerdown', { bubbles: true }));
+
+        expect(juxCore.takeAhead(URL)).not.toBeNull();
+    });
+
+    it('drops what was read ahead when the page leaves the home route', () => {
+        client('ahead1', vi.fn().mockResolvedValue({}));
+
+        juxCore.readAhead(URL);
+        window.location.hash = '#/home?tab=2';
+        window.dispatchEvent(new Event('hashchange'));
+        expect(juxCore.takeAhead(URL)).not.toBeNull();
+
+        juxCore.readAhead(URL);
+        window.location.hash = '#/details?id=1';
+        window.dispatchEvent(new Event('hashchange'));
+        expect(juxCore.takeAhead(URL)).toBeNull();
+    });
+
+    it('serves the Statistics route from the answer read ahead', async () => {
+        const getJSON = client('ahead5', vi.fn().mockResolvedValue({ MoviesWatched: 9 }));
+
+        juxCore.readAhead('JuxHomepage/Statistics?userId=ahead5');
+        await expect(juxCore.getStatistics('ahead5')).resolves.toEqual({ MoviesWatched: 9 });
+
+        expect(getJSON).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads the Statistics route ahead unless the answer of the last minute is held', async () => {
+        const getJSON = client('ahead8', vi.fn().mockResolvedValue({}));
+
+        juxCore.readStatisticsAhead();
+        expect(getJSON.mock.calls.map((c) => c[0])).toEqual(['JuxHomepage/Statistics?userId=ahead8']);
+
+        await juxCore.getStatistics('ahead8');
+        juxCore.readStatisticsAhead();
+        expect(getJSON).toHaveBeenCalledTimes(1);
+    });
+
+    // R11: the server brings its tab caches up to date two seconds after a play or a mark (TabCachesUpdateListener).
+    it('waits three seconds after the home page is shown, counted from the last time it was', () => {
+        vi.useFakeTimers();
+        client('ahead9', vi.fn().mockResolvedValue({}));
+        window.location.hash = '#/home';
+        const reader = vi.fn();
+        juxCore.readTabsAhead(reader);
+
+        juxCore.homeShown();
+        vi.advanceTimersByTime(2000);
+        juxCore.homeShown();
+        vi.advanceTimersByTime(2900);
+        expect(reader).not.toHaveBeenCalled();
+
+        vi.advanceTimersByTime(400);
+        expect(reader).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits for the browser to idle where it can say so', () => {
+        vi.useFakeTimers();
+        client('ahead9', vi.fn().mockResolvedValue({}));
+        window.location.hash = '#/home';
+        const idle = [];
+        window.requestIdleCallback = vi.fn((callback, options) => { idle.push([callback, options]); });
+        const reader = vi.fn();
+        juxCore.readTabsAhead(reader);
+
+        juxCore.homeShown();
+        vi.advanceTimersByTime(5000);
+        expect(reader).not.toHaveBeenCalled();
+        expect(idle).toHaveLength(1);
+        expect(idle[0][1]).toEqual({ timeout: 2000 });
+
+        idle[0][0]();
+        expect(reader).toHaveBeenCalledTimes(1);
+        delete window.requestIdleCallback;
+    });
+
+    // /code-review of phase 15: an idle callback queued before the page said it changed must not read.
+    it('drops an idle read the home page outdated before it ran', () => {
+        vi.useFakeTimers();
+        client('ahead12', vi.fn().mockResolvedValue({}));
+        window.location.hash = '#/home';
+        const idle = [];
+        window.requestIdleCallback = vi.fn((callback) => { idle.push(callback); });
+        const reader = vi.fn();
+        juxCore.readTabsAhead(reader);
+
+        juxCore.homeShown();
+        vi.advanceTimersByTime(3000);
+        expect(idle).toHaveLength(1);
+        juxCore.homeShown();
+        idle[0]();
+        expect(reader).not.toHaveBeenCalled();
+
+        vi.advanceTimersByTime(3000);
+        expect(idle).toHaveLength(2);
+        idle[1]();
+        expect(reader).toHaveBeenCalledTimes(1);
+        delete window.requestIdleCallback;
+    });
+
+    // A route change made with history.pushState raises no hashchange: the page content changing tells it.
+    it('drops what was read ahead when the page content changes off the home route', async () => {
+        client('ahead1', vi.fn().mockResolvedValue({}));
+        window.location.hash = '#/home';
+        juxCore.readAhead(URL);
+
+        document.body.appendChild(document.createElement('div'));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(juxCore.takeAhead(URL)).not.toBeNull();
+
+        juxCore.readAhead(URL);
+        window.history.pushState({}, '', '#/details?id=1');
+        document.body.appendChild(document.createElement('div'));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(juxCore.takeAhead(URL)).toBeNull();
+    });
+
+    it('reads no tab ahead for a user who turned JellyUX off', () => {
+        vi.useFakeTimers();
+        client('ahead10', vi.fn());
+        window.location.hash = '#/home';
+        juxCore.setUserEnabled('ahead10', false);
+        const reader = vi.fn();
+        juxCore.readTabsAhead(reader);
+
+        juxCore.homeShown();
+        vi.advanceTimersByTime(5000);
+
+        expect(reader).not.toHaveBeenCalled();
+        juxCore.setUserEnabled('ahead10', true);
+    });
+
+    it('holds a Statistics answer read ahead for a minute from its reading, not from its use', async () => {
+        vi.useFakeTimers();
+        const getJSON = client('ahead11', vi.fn().mockResolvedValue({}));
+
+        juxCore.readStatisticsAhead();
+        await vi.advanceTimersByTimeAsync(50000);
+        await juxCore.getStatistics('ahead11');
+        expect(getJSON).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(20000);
+        await juxCore.getStatistics('ahead11');
+        expect(getJSON).toHaveBeenCalledTimes(2);
+    });
+
+    // The Statistics answer was already allowed to be a minute old (Annexe.a): one read ahead is no older.
+    it('does not serve a Statistics answer read ahead more than a minute ago', async () => {
+        vi.useFakeTimers();
+        const getJSON = client('ahead13', vi.fn().mockResolvedValue({}));
+
+        juxCore.readStatisticsAhead();
+        await vi.advanceTimersByTimeAsync(61000);
+        await juxCore.getStatistics('ahead13');
+
+        expect(getJSON).toHaveBeenCalledTimes(2);
+    });
+
+    it('runs the tab readers once the home page is shown and the browser idles, each time it is shown', () => {
+        vi.useFakeTimers();
+        client('ahead6', vi.fn().mockResolvedValue({}));
+        window.location.hash = '#/home';
+        const reader = vi.fn();
+
+        juxCore.readTabsAhead(reader);
+        vi.advanceTimersByTime(5000);
+        expect(reader).not.toHaveBeenCalled();
+
+        juxCore.homeShown();
+        expect(reader).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(5000);
+        expect(reader).toHaveBeenCalledTimes(1);
+
+        vi.advanceTimersByTime(5000);
+        expect(reader).toHaveBeenCalledTimes(1);
+        juxCore.homeShown();
+        juxCore.homeShown();
+        vi.advanceTimersByTime(5000);
+        expect(reader).toHaveBeenCalledTimes(2);
+    });
+
+    it('empties the reserve when the home page is shown again', () => {
+        client('ahead1', vi.fn().mockResolvedValue({}));
+
+        juxCore.readAhead(URL);
+        juxCore.homeShown();
+
+        expect(juxCore.takeAhead(URL)).toBeNull();
+    });
+
+    it('reads no tab ahead off the home route, on the TV layout, or without a user', () => {
+        vi.useFakeTimers();
+        const reader = vi.fn();
+        juxCore.readTabsAhead(reader);
+
+        client('ahead7', vi.fn());
+        window.location.hash = '#/details?id=1';
+        juxCore.homeShown();
+        vi.advanceTimersByTime(5000);
+
+        window.location.hash = '#/home';
+        document.documentElement.className = 'layout-tv';
+        juxCore.homeShown();
+        vi.advanceTimersByTime(5000);
+
+        document.documentElement.className = '';
+        client(null, vi.fn());
+        juxCore.homeShown();
+        vi.advanceTimersByTime(5000);
+
+        expect(reader).not.toHaveBeenCalled();
+    });
+});

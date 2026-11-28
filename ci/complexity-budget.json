@@ -29,17 +29,17 @@
         "jux-breadcrumb.js": 335,
         "jux-card-hooks.js": 839,
         "jux-collections.js": 368,
-        "jux-core.js": 570,
+        "jux-core.js": 719,
         "jux-featured.js": 589,
-        "jux-history.js": 285,
-        "jux-homepage.js": 934,
+        "jux-history.js": 287,
+        "jux-homepage.js": 973,
         "jux-progress.js": 296,
         "jux-series-flatten.js": 157,
-        "jux-statistics.js": 134,
+        "jux-statistics.js": 135,
         "jux-tab-injector.js": 64,
         "jux-tab-modern.js": 304,
-        "jux-ui.js": 598,
+        "jux-ui.js": 649,
         "jux-user-settings.js": 183,
-        "jux-watchlist.js": 45
+        "jux-watchlist.js": 46
     }
 }

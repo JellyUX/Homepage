@@ -1056,7 +1056,8 @@ describe('home kept in memory for the way back (COMPAT-11)', () => {
     const descriptors = [
         { WidgetType: 'jux.native.continue-watching', DisplayName: 'Continue' },
         { WidgetType: 'jux.native.watchlist', DisplayName: 'Watchlist', SectionKey: 'jux.native.watchlist#1' },
-        { WidgetType: 'jux.genre', DisplayName: 'Comedy', AdditionalData: 'Comedy' }
+        { WidgetType: 'jux.genre', DisplayName: 'Comedy', AdditionalData: 'Comedy' },
+        { WidgetType: 'jux.native.next-up', DisplayName: 'Next Up' }
     ];
 
     function client(sections = descriptors) {
@@ -1087,18 +1088,92 @@ describe('home kept in memory for the way back (COMPAT-11)', () => {
         vi.useRealTimers();
     });
 
+    // T2 (DR-037): the tab data is read ahead once a row of the home page has its answer.
+    it('tells the core the home page is shown when its first row is answered, and when a row is read again', async () => {
+        const shown = vi.spyOn(window.JuxCore, 'homeShown').mockImplementation(() => {});
+        const elem = document.createElement('div');
+        await _loadPage(elem, client(), 'u1', {}, 0);
+        expect(shown).not.toHaveBeenCalled();
+
+        const containers = [...elem.querySelectorAll('.jux-items-container')];
+        await containers[0].fetchData();
+        await containers[1].fetchData();
+        await containers[2].fetchData();
+        expect(shown).toHaveBeenCalledTimes(1);
+
+        // Jellyfin reads a row again when the user data changed (data-monitor): what the tabs read ahead is old.
+        await containers[1].fetchData();
+        expect(shown).toHaveBeenCalledTimes(2);
+        shown.mockRestore();
+    });
+
+    it('does not take a row that failed for a home page shown', async () => {
+        const shown = vi.spyOn(window.JuxCore, 'homeShown').mockImplementation(() => {});
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const api = client();
+        api.getJSON = vi.fn((route) => (route === 'JuxHomepage/Sections'
+            ? Promise.resolve({ Sections: descriptors, HasMore: false, Enabled: true })
+            : Promise.reject(new Error('down'))));
+        const elem = document.createElement('div');
+        await _loadPage(elem, api, 'u1', {}, 0);
+
+        const container = elem.querySelector('.jux-items-container');
+        await container.fetchData.call(container);
+
+        expect(shown).not.toHaveBeenCalled();
+        shown.mockRestore();
+        errorSpy.mockRestore();
+    });
+
+    // A-02 through the row as it is built: the container Jellyfin destroyed gets no answer.
+    it('never answers a built row whose container Jellyfin destroyed while it was loading (A-02)', async () => {
+        const shown = vi.spyOn(window.JuxCore, 'homeShown').mockImplementation(() => {});
+        const api = client();
+        let answer;
+        api.getJSON = vi.fn((route) => (route === 'JuxHomepage/Sections'
+            ? Promise.resolve({ Sections: descriptors, HasMore: false, Enabled: true })
+            : new Promise((resolve) => { answer = resolve; })));
+        const elem = document.createElement('div');
+        await _loadPage(elem, api, 'u1', {}, 0);
+        const container = elem.querySelector('.jux-items-container');
+
+        const loading = container.fetchData();
+        container.fetchData = null;
+        container.getItemsHtml = null;
+        answer({ Items: [{ Id: 'a' }] });
+
+        const state = await Promise.race([loading.then(() => 'answered'), new Promise((r) => setTimeout(() => r('pending'), 20))]);
+        expect(state).toBe('pending');
+        expect(shown).not.toHaveBeenCalled();
+        shown.mockRestore();
+    });
+
+    // /code-review of phase 15: the server brings back a live row its layout left out as soon as the row has
+    // items (DR-032); a layout kept here without that row would hide it for five minutes.
+    it('asks for the layout again on the way back when it left a live row out', async () => {
+        const partial = descriptors.filter((d) => d.WidgetType !== 'jux.native.continue-watching');
+        await mount(client(partial));
+
+        const back = client();
+        const { elem } = await mount(back);
+
+        expect(routes(back)[0]).toBe('JuxHomepage/Sections');
+        expect(elem.querySelectorAll('.jux-widget-section')).toHaveLength(descriptors.length);
+        expect(routes(back)).not.toContain('JuxHomepage/Section/jux.genre');
+    });
+
     it('paints the layout and the kept rows again with no request, and reads the live rows', async () => {
         const first = client();
         await mount(first);
         expect(routes(first)).toEqual([
-            'JuxHomepage/Sections', 'UserItems/Resume', 'JuxHomepage/Section/jux.native.watchlist', 'JuxHomepage/Section/jux.genre'
+            'JuxHomepage/Sections', 'UserItems/Resume', 'JuxHomepage/Section/jux.native.watchlist', 'JuxHomepage/Section/jux.genre', 'Shows/NextUp'
         ]);
 
         const back = client();
         const { elem, rows } = await mount(back);
 
-        expect(routes(back)).toEqual(['UserItems/Resume', 'JuxHomepage/Section/jux.native.watchlist']);
-        expect(elem.querySelectorAll('.jux-widget-section')).toHaveLength(3);
+        expect(routes(back)).toEqual(['UserItems/Resume', 'JuxHomepage/Section/jux.native.watchlist', 'Shows/NextUp']);
+        expect(elem.querySelectorAll('.jux-widget-section')).toHaveLength(4);
         expect(rows[2]).toEqual({ Items: [{ Id: 'JuxHomepage/Section/jux.genre' }] });
     });
 
@@ -1246,7 +1321,8 @@ describe('home read ahead of loadSections (PERF-09, DR-034)', () => {
     const descriptors = [
         { WidgetType: 'jux.native.continue-watching', DisplayName: 'Continue' },
         { WidgetType: 'jux.native.watchlist', DisplayName: 'Watchlist', SectionKey: 'jux.native.watchlist#1' },
-        { WidgetType: 'jux.genre', DisplayName: 'Comedy', AdditionalData: 'Comedy' }
+        { WidgetType: 'jux.genre', DisplayName: 'Comedy', AdditionalData: 'Comedy' },
+        { WidgetType: 'jux.native.next-up', DisplayName: 'Next Up' }
     ];
     const held = { 'jux.native.watchlist#1': { Items: [{ Id: 'held-watchlist' }] }, 'jux.genre|Comedy': { Items: [{ Id: 'held-genre' }] } };
 
@@ -1375,7 +1451,7 @@ describe('home read ahead of loadSections (PERF-09, DR-034)', () => {
 
         const { containers } = await mount(api);
 
-        expect(containers).toHaveLength(3);
+        expect(containers).toHaveLength(4);
         expect(routes(api).filter((r) => r === 'JuxHomepage/Sections')).toHaveLength(2);
     });
 
@@ -1384,15 +1460,15 @@ describe('home read ahead of loadSections (PERF-09, DR-034)', () => {
 
         const { containers, rows } = await mount(api);
 
-        expect(routes(api)).toEqual(['JuxHomepage/Sections', 'UserItems/Resume']);
-        expect(rows.slice(1)).toEqual([held['jux.native.watchlist#1'], held['jux.genre|Comedy']]);
+        expect(routes(api)).toEqual(['JuxHomepage/Sections', 'UserItems/Resume', 'Shows/NextUp']);
+        expect(rows.slice(1, 3)).toEqual([held['jux.native.watchlist#1'], held['jux.genre|Comedy']]);
 
         await containers[1].fetchData();
         expect(routes(api).filter((r) => r === 'JuxHomepage/Section/jux.native.watchlist')).toHaveLength(1);
 
         const back = client({ rows: held });
         const again = await mount(back);
-        expect(routes(back)).toEqual(['UserItems/Resume', 'JuxHomepage/Section/jux.native.watchlist']);
+        expect(routes(back)).toEqual(['UserItems/Resume', 'JuxHomepage/Section/jux.native.watchlist', 'Shows/NextUp']);
         expect(again.rows[2]).toEqual(held['jux.genre|Comedy']);
     });
 
@@ -1412,11 +1488,11 @@ describe('home read ahead of loadSections (PERF-09, DR-034)', () => {
 
         _preloadHome(window);
         await settle();
-        expect(routes(api)).toEqual(['JuxHomepage/Sections', 'UserItems/Resume']);
+        expect(routes(api)).toEqual(['JuxHomepage/Sections', 'UserItems/Resume', 'Shows/NextUp']);
 
         const { rows } = await mount(api);
 
-        expect(routes(api)).toEqual(['JuxHomepage/Sections', 'UserItems/Resume']);
+        expect(routes(api)).toEqual(['JuxHomepage/Sections', 'UserItems/Resume', 'Shows/NextUp']);
         expect(rows[0]).toEqual({ Items: [{ Id: 'UserItems/Resume' }] });
     });
 

@@ -41,6 +41,7 @@
     });
 
     window.juxWatchlist.init();
+    window.JuxCore.readTabsAhead(window.juxWatchlist.readAhead);
 
     // Guarded UMD-lite export, so Vitest can exercise the pure functions directly.
     if (typeof module !== 'undefined' && module.exports) {

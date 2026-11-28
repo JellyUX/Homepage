@@ -37,7 +37,10 @@ test('every JellyUX tab shows an error with a retry when the server stops answer
     await login(page, env.admin);
     await page.locator('.jux-widget-section').first().waitFor();
 
+    // The first page of each tab may have been read ahead of the click (T2, DR-037): dropped here, as it is
+    // after five minutes, so each tab asks the server that no longer answers.
     await page.route(juxApi, (route) => route.abort('connectionrefused'));
+    await page.evaluate(() => window.JuxCore.forgetAhead());
     for (const tab of TABS) {
         await openTab(page, tab);
         const pane = page.locator(`#${tab.id}`);
