@@ -1,3 +1,15 @@
+## [3.1.0](https://github.com/JellyUX/Homepage/compare/v3.0.0...v3.1.0) (2026-11-28)
+
+### Features
+
+* **admin:** manage an imported list from its section card ([5925ff8](https://github.com/JellyUX/Homepage/commit/5925ff85a0faafdee08160254e0d95722f2996b1))
+* **configuration:** export and import everything the plugin keeps ([320d815](https://github.com/JellyUX/Homepage/commit/320d81529d64557b8cd9aa82809b03638b81e098))
+* **configuration:** move the dates of the seasonal sections to their row ([a561ca8](https://github.com/JellyUX/Homepage/commit/a561ca8e744e76c87aa2f0f3efc4fc89f125224e))
+* **lists:** import a list file and keep it intact on the server ([706f4df](https://github.com/JellyUX/Homepage/commit/706f4df082dfd897aa04ef776ab0404f8e5d4379))
+* **lists:** match an imported list to the library and report the result ([a66f804](https://github.com/JellyUX/Homepage/commit/a66f80479e7a666acb91e4cdd6efc626b8860b32))
+* **lists:** show an imported list as a section backed by a Jellyfin collection ([bcf7706](https://github.com/JellyUX/Homepage/commit/bcf7706508fff96c0c7e39767923b1344ac8c216))
+* **sections:** show any section between a start date and an end date ([36dae5d](https://github.com/JellyUX/Homepage/commit/36dae5dffdf791e4311a088527babd330c92fb55))
+
 ## [3.0.0](https://github.com/JellyUX/Homepage/compare/v2.20.0...v3.0.0) (2026-11-28)
 
 ### ⚠ BREAKING CHANGES
