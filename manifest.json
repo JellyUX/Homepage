@@ -9,6 +9,14 @@
         "imageUrl": "https://raw.githubusercontent.com/JellyUX/Homepage/main/docs/icon.png",
         "versions": [
             {
+                "version": "3.0.0.12",
+                "changelog": "### ⚠ BREAKING CHANGES\n\n* Jellyfin 10.11 is no longer supported. Servers on 10.11\nstay on JellyUX Homepage 2.20.0, whose archive remains on its GitHub\nrelease page.\n\n### Features\n\n* require Jellyfin 12.0 or newer ([35ca347](https://github.com/JellyUX/Homepage/commit/35ca347a576c1e2e26efffcfb044b2845701140a))",
+                "targetAbi": "12.0.0.0",
+                "sourceUrl": "https://github.com/JellyUX/Homepage/releases/download/v3.0.0/jellyux-homepage_3.0.0.12.zip",
+                "checksum": "5595397abf5157fd91980b055c78f8b1",
+                "timestamp": "2026-11-28T13:41:05Z"
+            },
+            {
                 "version": "2.20.0.12",
                 "changelog": "### Features\n\n* **web:** show a JellyUX tab at once from a first page read ahead ([1936793](https://github.com/JellyUX/Homepage/commit/19367933f37a8321271c7e5502cc15e4e2d6a9ff))\n* **widgets:** read the home page ahead, with the rows the server already holds ([2be0e1f](https://github.com/JellyUX/Homepage/commit/2be0e1faaceadacf4367379a2ad57ec69e855fe8))",
                 "targetAbi": "12.0.0.0",

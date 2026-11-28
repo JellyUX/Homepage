@@ -1,3 +1,15 @@
+## [3.0.0](https://github.com/JellyUX/Homepage/compare/v2.20.0...v3.0.0) (2026-11-28)
+
+### ⚠ BREAKING CHANGES
+
+* Jellyfin 10.11 is no longer supported. Servers on 10.11
+stay on JellyUX Homepage 2.20.0, whose archive remains on its GitHub
+release page.
+
+### Features
+
+* require Jellyfin 12.0 or newer ([35ca347](https://github.com/JellyUX/Homepage/commit/35ca347a576c1e2e26efffcfb044b2845701140a))
+
 ## [2.20.0](https://github.com/JellyUX/Homepage/compare/v2.19.0...v2.20.0) (2026-11-28)
 
 ### Features
