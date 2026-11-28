@@ -22,7 +22,11 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasPluginConfiguration, 
     /// The current configuration schema version. See CONTRIBUTING.md "Configuration Schema Versioning"
     /// for the migration policy.
     /// </summary>
-    private const int CurrentSchemaVersion = 11;
+    private const int CurrentSchemaVersion = 12;
+
+    private const string SeasonalWidgetType = "jux.connected.seasonal";
+    private const string FormerSeasonalStartDateParam = "startDate";
+    private const string FormerSeasonalEndDateParam = "endDate";
 
     /// <summary>
     /// The current per-user configuration schema version, tracked separately from
@@ -226,6 +230,12 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasPluginConfiguration, 
             config.Widgets = AppendSeasonalPresetsIfMissing(config.Widgets, SeasonalWidgetDefaults.AddedInSchema11);
             FillSeasonalPresetFilters(config.Widgets);
             KeySeasonalPresetNames(config.Widgets);
+        }
+
+        // The dates of a seasonal section become those any section has (WidgetConfig.StartDate, EndDate).
+        if (config.SchemaVersion < 12)
+        {
+            MoveSeasonalDatesToTheRow(config.Widgets);
         }
 
         // Add future migrations here as additional `if (config.SchemaVersion < N) { ... }` blocks,
@@ -520,6 +530,26 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasPluginConfiguration, 
             widget.SortOrder = WidgetSort.NormalizeSortOrder(widget.SortOrder);
         }
     }
+
+    /// <summary>
+    /// Moves the dates a seasonal row kept in its extra parameters to the row itself; a row that already
+    /// has its dates only loses the former parameters, so the move can run again.
+    /// </summary>
+    /// <param name="widgets">The rows to change in place.</param>
+    internal static void MoveSeasonalDatesToTheRow(WidgetConfig[] widgets)
+    {
+        foreach (var widget in widgets.Where(w => w.WidgetType == SeasonalWidgetType))
+        {
+            widget.StartDate ??= FormerDate(widget, FormerSeasonalStartDateParam);
+            widget.EndDate ??= FormerDate(widget, FormerSeasonalEndDateParam);
+            widget.ExtraParams = widget.ExtraParams
+                .Where(p => p.Key is not (FormerSeasonalStartDateParam or FormerSeasonalEndDateParam))
+                .ToArray();
+        }
+    }
+
+    private static string? FormerDate(WidgetConfig widget, string key) =>
+        widget.ExtraParams.FirstOrDefault(p => p.Key == key)?.Value is { Length: > 0 } value ? value : null;
 
     /// <summary>
     /// Clamps one widget row to valid ranges in place: the rows of a saved configuration and a row

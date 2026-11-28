@@ -139,7 +139,7 @@ public sealed class PluginValidationTests
 
         Plugin.MigrateConfiguration(config);
 
-        Assert.Equal(11, config.SchemaVersion);
+        Assert.Equal(12, config.SchemaVersion);
         Assert.Equal((WidgetSort.SortName, WidgetSort.Ascending), (unsorted.SortBy, unsorted.SortOrder));
         Assert.Equal((WidgetSort.DateCreated, WidgetSort.Descending), (sorted.SortBy, sorted.SortOrder));
     }
@@ -154,7 +154,7 @@ public sealed class PluginValidationTests
         config.SchemaVersion = 10;
         Plugin.MigrateConfiguration(config);
 
-        Assert.Equal(11, config.SchemaVersion);
+        Assert.Equal(12, config.SchemaVersion);
         Assert.Equal(["jux.local.top-rated", "jux.local.recently-released"], config.Widgets.Select(w => w.WidgetType).Where(t => t.StartsWith("jux.local.", StringComparison.Ordinal)));
         Assert.Same(existing, config.Widgets[0]);
         var released = config.Widgets[1];
@@ -191,7 +191,7 @@ public sealed class PluginValidationTests
         static string? Param(WidgetConfig w, string key) => w.ExtraParams.SingleOrDefault(e => e.Key == key)?.Value;
         Assert.True(halloween.Enabled);
         Assert.Equal("halloween", Param(halloween, "tag"));
-        Assert.Equal("10-01", Param(halloween, "startDate"));
+        Assert.Equal(("10-01", "10-31"), (halloween.StartDate, halloween.EndDate));
         Assert.Equal(("Family", null), (Param(christmas, "genre"), Param(christmas, "tag")));
         Assert.Equal((null, null), (Param(custom, "genre"), Param(custom, "tag")));
         Assert.Equal("valentine's day", Param(valentines, "tag"));
@@ -248,7 +248,7 @@ public sealed class PluginValidationTests
         var exception = Record.Exception(() => Plugin.MigrateConfiguration(config));
 
         Assert.Null(exception);
-        Assert.Equal(11, config.SchemaVersion);
+        Assert.Equal(12, config.SchemaVersion);
         Assert.Empty(config.Widgets);
     }
 
@@ -277,7 +277,7 @@ public sealed class PluginValidationTests
         // seasonal presets), and V6->V7 (append Recently Added Episodes) thresholds, all four
         // migrations apply in order -- the fan-out first (3 rows), then the Watchlist widget row (4),
         // then the four seasonal preset rows (8), then the Recently Added Episodes row (9 total).
-        Assert.Equal(11, config.SchemaVersion);
+        Assert.Equal(12, config.SchemaVersion);
         Assert.Equal(9 + LocalPresets + NewSeasonalPresets, config.Widgets.Length);
 
         Assert.Equal("jux.personalized.favorite-genre", config.Widgets[0].WidgetType);
@@ -314,7 +314,7 @@ public sealed class PluginValidationTests
 
         Plugin.MigrateConfiguration(config);
 
-        Assert.Equal(11, config.SchemaVersion);
+        Assert.Equal(12, config.SchemaVersion);
 
         // The original row passes through the V1->V2 fan-out untouched (not Personalized), then the
         // V2->V3 migration appends the new native Watchlist widget row, then V5->V6 appends the four
@@ -338,7 +338,7 @@ public sealed class PluginValidationTests
 
         Plugin.MigrateConfiguration(config);
 
-        Assert.Equal(11, config.SchemaVersion);
+        Assert.Equal(12, config.SchemaVersion);
         Assert.Equal(7 + LocalPresets + NewSeasonalPresets, config.Widgets.Length);
         var watchlistWidget = config.Widgets.Single(w => w.WidgetType == "jux.native.watchlist");
         Assert.True(watchlistWidget.Enabled);
@@ -362,7 +362,7 @@ public sealed class PluginValidationTests
 
         Plugin.MigrateConfiguration(config);
 
-        Assert.Equal(11, config.SchemaVersion);
+        Assert.Equal(12, config.SchemaVersion);
         Assert.Equal(7 + LocalPresets + NewSeasonalPresets, config.Widgets.Length);
         var watchlistWidget = config.Widgets.Single(w => w.WidgetType == "jux.native.watchlist");
 
@@ -387,7 +387,7 @@ public sealed class PluginValidationTests
 
         // Starting at SchemaVersion 6, the seasonal presets are already present (no duplication), but
         // the V6->V7 migration still fires and appends the new Recently Added Episodes row.
-        Assert.Equal(11, config.SchemaVersion);
+        Assert.Equal(12, config.SchemaVersion);
         Assert.Equal(5 + LocalPresets + NewSeasonalPresets, config.Widgets.Length);
         Assert.Equal(SeasonalPresets, config.Widgets.Count(w => w.WidgetType == "jux.connected.seasonal"));
         Assert.Contains(config.Widgets, w => w.WidgetType == "jux.native.recently-added-episodes");
@@ -404,7 +404,7 @@ public sealed class PluginValidationTests
 
         Plugin.MigrateConfiguration(config);
 
-        Assert.Equal(11, config.SchemaVersion);
+        Assert.Equal(12, config.SchemaVersion);
         Assert.Equal(6 + LocalPresets + NewSeasonalPresets, config.Widgets.Length);
         Assert.Equal(SeasonalPresets, config.Widgets.Count(w => w.WidgetType == "jux.connected.seasonal"));
         Assert.All(
@@ -424,7 +424,7 @@ public sealed class PluginValidationTests
 
         Plugin.MigrateConfiguration(config);
 
-        Assert.Equal(11, config.SchemaVersion);
+        Assert.Equal(12, config.SchemaVersion);
         Assert.Equal(2 + LocalPresets + NewSeasonalPresets, config.Widgets.Length);
         var episodesWidget = config.Widgets.Single(w => w.WidgetType == "jux.native.recently-added-episodes");
         Assert.True(episodesWidget.Enabled);
@@ -446,7 +446,7 @@ public sealed class PluginValidationTests
 
         Plugin.MigrateConfiguration(config);
 
-        Assert.Equal(11, config.SchemaVersion);
+        Assert.Equal(12, config.SchemaVersion);
         Assert.Equal(2 + LocalPresets + NewSeasonalPresets, config.Widgets.Length);
         var episodesWidget = config.Widgets.Single(w => w.WidgetType == "jux.native.recently-added-episodes");
 
@@ -485,7 +485,7 @@ public sealed class PluginValidationTests
 
         Plugin.MigrateConfiguration(config);
 
-        Assert.Equal(11, config.SchemaVersion);
+        Assert.Equal(12, config.SchemaVersion);
         Assert.True(config.Modules.Tabs);
         Assert.True(config.Modules.CardEnhancements);
         Assert.True(config.Modules.SeriesFlatten);
@@ -623,6 +623,62 @@ public sealed class PluginValidationTests
         Assert.Equal(
             [WidgetViewMode.Landscape, WidgetViewMode.Landscape, WidgetViewMode.Portrait, WidgetViewMode.Square],
             config.Widgets.Select(w => w.ViewMode));
+    }
+
+    [Fact]
+    public void MigrateConfiguration_FromTierEleven_MovesTheDatesOfASeasonalRowToTheRow_Once()
+    {
+        var seasonal = new WidgetConfig
+        {
+            WidgetType = "jux.connected.seasonal",
+            Enabled = true,
+            ExtraParams =
+            [
+                new WidgetExtraParam { Key = "value", Value = "custom-1" },
+                new WidgetExtraParam { Key = "startDate", Value = "12-26" },
+                new WidgetExtraParam { Key = "endDate", Value = "01-06" },
+                new WidgetExtraParam { Key = "tag", Value = "new year" }
+            ]
+        };
+        var halfDated = new WidgetConfig
+        {
+            WidgetType = "jux.connected.seasonal",
+            ExtraParams = [new WidgetExtraParam { Key = "value", Value = "custom-2" }, new WidgetExtraParam { Key = "startDate", Value = string.Empty }]
+        };
+        var other = new WidgetConfig
+        {
+            WidgetType = "jux.admin.genre",
+            ExtraParams = [new WidgetExtraParam { Key = "value", Value = "Drama" }, new WidgetExtraParam { Key = "startDate", Value = "kept as it is" }]
+        };
+        var config = new PluginConfiguration { SchemaVersion = 11, Widgets = [seasonal, halfDated, other] };
+
+        Plugin.MigrateConfiguration(config);
+        var afterOnce = (seasonal.StartDate, seasonal.EndDate);
+        seasonal.StartDate = "10-01";
+        config.SchemaVersion = 11;
+        Plugin.MigrateConfiguration(config);
+
+        Assert.Equal(12, config.SchemaVersion);
+        Assert.Equal(("12-26", "01-06"), afterOnce);
+        Assert.Equal(("10-01", "01-06"), (seasonal.StartDate, seasonal.EndDate));
+        Assert.Equal(["value", "tag"], seasonal.ExtraParams.Select(p => p.Key));
+        Assert.Equal((null, null), (halfDated.StartDate, halfDated.EndDate));
+        Assert.Equal(["value"], halfDated.ExtraParams.Select(p => p.Key));
+        Assert.Equal(["value", "startDate"], other.ExtraParams.Select(p => p.Key));
+        Assert.Null(other.StartDate);
+    }
+
+    [Fact]
+    public void MigrateConfiguration_AFreshInstall_GivesItsSeasonalPresetsTheirDatesOnTheRow()
+    {
+        var config = new PluginConfiguration();
+
+        Plugin.MigrateConfiguration(config);
+
+        var seasonal = config.Widgets.Where(w => w.WidgetType == "jux.connected.seasonal").ToList();
+        Assert.Equal(7, seasonal.Count);
+        Assert.All(seasonal, row => Assert.True(SectionDates.TryParse(row.StartDate, out _, out var yearly) && yearly));
+        Assert.All(seasonal, row => Assert.DoesNotContain(row.ExtraParams, p => p.Key is "startDate" or "endDate"));
     }
 
     [Theory]
