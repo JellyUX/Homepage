@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import {
     findEmDashes,
     findColorLiterals,
@@ -11,9 +11,6 @@ import {
     checkComplexity,
     checkTargetAbi,
     checkCommit,
-    decisionSurfaceHits,
-    checkDecisionTrailer,
-    replayDecisionSurfaces,
     checkBudget,
     checkPushBudgets,
     groupCloneFamilies,
@@ -404,46 +401,14 @@ describe('checkPushBudgets', () => {
     });
 });
 
-describe('decision surfaces (D-11)', () => {
-    const surfaces = JSON.parse(readFileSync('ci/decision-surfaces.json', 'utf8')).surfaces;
-    const diff = (file, ...lines) => `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -1,0 +1,${lines.length} @@\n${lines.map((l) => `+${l}`).join('\n')}\n`;
-
-    it('finds the surfaces a commit adds lines on, from the path or the added line', () => {
-        expect(decisionSurfaceHits(diff('src/Jellyfin.Plugin.JuxHomepage/Widgets/Service/WidgetService.cs', 'var a = 1;'), surfaces)).toEqual(['Widgets/Service/**']);
-        expect(decisionSurfaceHits(diff('src/Jellyfin.Plugin.JuxHomepage/Controllers/JuxHomepageController.cs', '    [HttpGet("x")]'), surfaces)).toEqual(['HTTP route']);
-        expect(decisionSurfaceHits(diff('src/Jellyfin.Plugin.JuxHomepage/Plugin.cs', '    private const int CurrentSchemaVersion = 12;'), surfaces)).toEqual(['schema tier']);
-        expect(decisionSurfaceHits(diff('src/Jellyfin.Plugin.JuxHomepage/Web/jux-ui.js', 'var a = 1;'), surfaces)).toEqual([]);
-        expect(decisionSurfaceHits('--- a/src/Jellyfin.Plugin.JuxHomepage/Caching/X.cs\n+++ /dev/null\n@@ -1 +0,0 @@\n-gone\n', surfaces)).toEqual([]);
-    });
-
-    it('reads an added line starting with "++ " as a line, not as a file header (R11)', () => {
-        const caching = 'src/Jellyfin.Plugin.JuxHomepage/Caching/X.cs';
-        expect(decisionSurfaceHits(`--- a/${caching}\n+++ b/${caching}\n@@ -1,0 +1,2 @@\n+++ a\n+b\n`, surfaces)).toEqual(['Caching/**']);
-    });
-
-    it('warns about a feat, fix or refactor on a surface without a Decision trailer, errors once blocking', () => {
-        const hits = ['Caching/**'];
-        const commit = { sha: 'abcdef1234', subject: 'fix: keep the cache', body: '' };
-        expect(checkDecisionTrailer({ ...commit, hits, mode: 'warning' })).toEqual({
-            errors: [],
-            warnings: ['abcdef1: fix: on a decision surface (Caching/**) needs a "Decision: DR-nnn" or "Decision: none - <reason>" trailer.']
-        });
-        expect(checkDecisionTrailer({ ...commit, hits, mode: 'error' }).errors).toHaveLength(1);
-        expect(checkDecisionTrailer({ ...commit, body: 'Decision: DR-004', hits, mode: 'error' })).toEqual({ errors: [], warnings: [] });
-        expect(checkDecisionTrailer({ ...commit, body: 'Decision: none - a rename', hits, mode: 'error' })).toEqual({ errors: [], warnings: [] });
-        expect(checkDecisionTrailer({ ...commit, body: 'Decision: DR-4', hits, mode: 'error' }).errors).toHaveLength(1);
-        expect(checkDecisionTrailer({ ...commit, subject: 'chore(ci): move', hits, mode: 'error' })).toEqual({ errors: [], warnings: [] });
-        expect(checkDecisionTrailer({ ...commit, hits: [], mode: 'error' })).toEqual({ errors: [], warnings: [] });
-    });
-
-    it('blocks a push once calibrated: mode is "error" (D-11, V13)', () => {
-        expect(JSON.parse(readFileSync('ci/decision-surfaces.json', 'utf8')).mode).toBe('error');
-    });
-
-    it('concerns 15 to 40 commits of v2.14.0..v2.17.1, the calibration of MB-23 (D-11.b)', () => {
-        const concerned = replayDecisionSurfaces('v2.14.0..v2.17.1', surfaces);
-        expect(concerned.length).toBeGreaterThanOrEqual(15);
-        expect(concerned.length).toBeLessThanOrEqual(40);
+// A commit message is free of process trailers: the rule that asked for a "Decision:" trailer on some
+// code surfaces is gone, with its surfaces file.
+describe('commit trailers', () => {
+    it('asks for no decision trailer, in the checks or in the contribution guide', () => {
+        expect(existsSync('ci/decision-surfaces.json')).toBe(false);
+        expect(readFileSync('ci/static-checks.mjs', 'utf8')).not.toMatch(/decision[- ]surface|Decision:/i);
+        expect(readFileSync('CONTRIBUTING.md', 'utf8')).not.toMatch(/Decision:|decision-surfaces/);
+        expect(readFileSync('.gitignore', 'utf8')).not.toContain('decision-surfaces');
     });
 });
 

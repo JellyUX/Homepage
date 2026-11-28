@@ -218,9 +218,7 @@ Each change goes through these steps, in order:
    commits ship with the newer run. After a release,
    `git pull --rebase` the `chore(release)` commit before the next push. Each commit of a push must
    build and pass Vitest on its own (the `commits` CI job, which gates the release); HEAD alone runs
-   the xUnit, E2E and drift suites. A `feat:`, `fix:` or `refactor:` commit that adds lines on a surface of `ci/decision-surfaces.json` (cache, concurrency, route, dependency, target,
-   schema tier, budget table) carries a `Decision: DR-nnn` trailer naming its decision record, or
-   `Decision: none - <reason>`; the static job fails without one (`mode: "error"` in that file).
+   the xUnit, E2E and drift suites.
 
 ## Definition of Done
 
