@@ -25,52 +25,40 @@ public sealed class CoexistenceWarningsTests
         Assert.Equal(warns, warnings.Contains(CoexistenceWarnings.FileTransformationOutdated));
     }
 
-    [Theory]
-    [InlineData("3adf1f1f-1541-4e47-b9e3-34d2d2968af6", CoexistenceWarnings.JellyUXDisabled)]
-    [InlineData("5e87cc92-571a-4d8d-8d98-d2d4147f9f90", CoexistenceWarnings.FileTransformationDisabled)]
-    public void Build_JellyUXOrFileTransformationDisabled_WarnsOfTheDeletionAtRestart(string id, string code)
+    private static readonly Guid JellyUXId = Guid.Parse("3adf1f1f-1541-4e47-b9e3-34d2d2968af6");
+
+    // Jellyfin 12 keeps a disabled plugin (jellyfin/jellyfin#17521): a disabled File Transformation only
+    // stops the injection after the restart.
+    [Fact]
+    public void Build_FileTransformationDisabled_WarnsThatNothingIsInjectedAfterTheRestart()
     {
-        Assert.Equal([code], CoexistenceWarnings.Build(true, [Plugin(Guid.Parse(id), PluginStatus.Disabled, "3.0.0.0")], LoadSectionsPatchState.Patched, true, false));
-        Assert.Empty(CoexistenceWarnings.Build(true, [Plugin(Guid.Parse(id), PluginStatus.Active, "3.0.0.0")], LoadSectionsPatchState.Patched, true, false));
+        Assert.Equal(
+            [CoexistenceWarnings.FileTransformationDisabledUntilRestart],
+            CoexistenceWarnings.Build(true, [Plugin(FileTransformationId, PluginStatus.Disabled, "3.0.0.0")], LoadSectionsPatchState.Patched, true, false));
+        Assert.Empty(CoexistenceWarnings.Build(true, [Plugin(FileTransformationId, PluginStatus.Active, "3.0.0.0")], LoadSectionsPatchState.Patched, true, false));
     }
 
-    // What the dashboard's Disable leaves until the restart (PluginManager.ProcessAlternative, 10.11.10):
-    // Restart in memory, Disabled in meta.json; Enable leaves Restart in memory too, Active on disk.
-    [Theory]
-    [InlineData("3adf1f1f-1541-4e47-b9e3-34d2d2968af6", CoexistenceWarnings.JellyUXDisabled)]
-    [InlineData("5e87cc92-571a-4d8d-8d98-d2d4147f9f90", CoexistenceWarnings.FileTransformationDisabled)]
-    public void Build_JustDisabled_RestartInMemoryAndDisabledOnDisk_WarnsOfTheDeletionAtRestart(string id, string code)
+    // A disabled JellyUX is what the administrator asked for: no warning, disabled or just disabled.
+    [Fact]
+    public void Build_JellyUXDisabled_DoesNotWarn()
     {
-        var plugin = Plugin(Guid.Parse(id), PluginStatus.Restart, "3.0.0.0");
+        var justDisabled = Plugin(JellyUXId, PluginStatus.Restart, "3.0.0.0");
 
-        Assert.Equal([code], CoexistenceWarnings.Build(true, [plugin], LoadSectionsPatchState.Patched, true, false, new HashSet<Guid> { plugin.Id }));
+        Assert.Empty(CoexistenceWarnings.Build(true, [Plugin(JellyUXId, PluginStatus.Disabled, "3.0.0.0")], LoadSectionsPatchState.Patched, true, false));
+        Assert.Empty(CoexistenceWarnings.Build(true, [justDisabled], LoadSectionsPatchState.Patched, true, false, new HashSet<Guid> { justDisabled.Id }));
+    }
+
+    // What the dashboard's Disable leaves until the restart (PluginManager.ProcessAlternative): Restart in
+    // memory, Disabled in meta.json; Enable leaves Restart in memory too, Active on disk.
+    [Fact]
+    public void Build_JustDisabled_RestartInMemoryAndDisabledOnDisk_WarnsBeforeTheRestart()
+    {
+        var plugin = Plugin(FileTransformationId, PluginStatus.Restart, "3.0.0.0");
+
+        Assert.Equal(
+            [CoexistenceWarnings.FileTransformationDisabledUntilRestart],
+            CoexistenceWarnings.Build(true, [plugin], LoadSectionsPatchState.Patched, true, false, new HashSet<Guid> { plugin.Id }));
         Assert.Empty(CoexistenceWarnings.Build(true, [plugin], LoadSectionsPatchState.Patched, true, false, new HashSet<Guid>()));
-    }
-
-    // BKL-64: Jellyfin 12.0 no longer deletes a disabled plugin (jellyfin/jellyfin#17521), so on 12 a
-    // disabled JellyUX is no risk, and a disabled File Transformation only stops the injection after the
-    // restart. An unknown server version keeps the 10.11 warnings.
-    [Theory]
-    [InlineData("12.0.0", null)]
-    [InlineData("12.4.0", null)]
-    [InlineData("10.11.11", CoexistenceWarnings.JellyUXDisabled)]
-    [InlineData(null, CoexistenceWarnings.JellyUXDisabled)]
-    public void Build_JellyUXDisabled_WarnsOnlyWhereJellyfinDeletesADisabledPlugin(string? server, string? code)
-    {
-        var warnings = CoexistenceWarnings.Build(true, [Plugin(Guid.Parse("3adf1f1f-1541-4e47-b9e3-34d2d2968af6"), PluginStatus.Disabled, "3.0.0.0")], LoadSectionsPatchState.Patched, true, false, serverVersion: server is null ? null : Version.Parse(server));
-
-        Assert.Equal(code is null ? [] : [code], warnings);
-    }
-
-    [Theory]
-    [InlineData("12.0.0", CoexistenceWarnings.FileTransformationDisabledUntilRestart)]
-    [InlineData("10.11.11", CoexistenceWarnings.FileTransformationDisabled)]
-    [InlineData(null, CoexistenceWarnings.FileTransformationDisabled)]
-    public void Build_FileTransformationDisabled_WarnsOfTheDeletionOnlyWhereJellyfinDeletesIt(string? server, string code)
-    {
-        var warnings = CoexistenceWarnings.Build(true, [Plugin(FileTransformationId, PluginStatus.Disabled, "3.0.0.0")], LoadSectionsPatchState.Patched, true, false, serverVersion: server is null ? null : Version.Parse(server));
-
-        Assert.Equal([code], warnings);
     }
 
     [Fact]

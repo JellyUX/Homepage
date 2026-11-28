@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { env, JELLYFIN_12, NATIVE_SECTIONS, TABS, login, loadedSections, apiGet, watchJuxErrors, trackJuxRequests, carriedRows, isPainted, openTab } from '../helpers.mjs';
+import { env, NATIVE_SECTIONS, TABS, login, loadedSections, apiGet, watchJuxErrors, trackJuxRequests, carriedRows, isPainted, openTab, useLegacyLayout } from '../helpers.mjs';
 
 // The native sections the client reads straight from Jellyfin (NATIVE_ROUTES in jux-homepage.js); every
 // other section, native ones included, is read through JuxHomepage/Section/{type}.
@@ -124,20 +124,18 @@ test('coming back to the home page within the app issues no JellyUX or home sect
     // The library page visited on the way sends its own native first-page query (Users/{id}/Items,
     // StartIndex=0), which can arrive after the mark: library queries are left out here, the infinite
     // scroll is budgeted by navigation.spec.mjs (FIAB-01).
-    // Jellyfin 12 mounts a new home view on the way back: JellyUX paints the layout and the rows it read
+    // Jellyfin mounts a new home view on the way back: JellyUX paints the layout and the rows it read
     // in the last 5 min again with no request, and reads the live rows only, once each (COMPAT-11,
     // DR-026: Continue Watching and Next Up for V17, the watchlist the page left could change), then the
     // first page of each tab again (T2: what was read ahead is dropped when the home page is shown again).
-    const live = JELLYFIN_12
-        ? [...LIVE_READS, ...TAB_READS].map((path) => 'GET ' + path).sort()
-        : [];
+    const live = [...LIVE_READS, ...TAB_READS].map((path) => 'GET ' + path).sort();
     const seen = requests.since(before).filter((r) => r.kind !== 'library');
     expect(seen.map((r) => `${r.method} ${r.path}`).sort()).toEqual(live);
     expect(requests.duplicates(before)).toEqual([]);
 });
 
-// C8: the way back from a detail page, the trip a user makes most. Jellyfin 12 mounts a new home view:
-// no Sections request, the live rows once each, then the tab reads; Jellyfin 10.11 keeps the view.
+// C8: the way back from a detail page, the trip a user makes most. Jellyfin mounts a new home view:
+// no Sections request, the live rows once each, then the tab reads.
 test('coming back from a detail page reads the live rows only, and no layout (C8, DR-026)', async ({ page }) => {
     const requests = trackJuxRequests(page);
     await login(page, env.admin);
@@ -151,19 +149,15 @@ test('coming back from a detail page reads the live rows only, and no layout (C8
     const before = requests.mark();
     await page.goBack();
     await expect(page.locator('.homeSectionsContainer.jux-homepage-active .jux-widget-section').first()).toBeVisible();
-    if (JELLYFIN_12) {
-        await tabsReadAhead(requests, before);
-    }
+    await tabsReadAhead(requests, before);
     await page.waitForTimeout(2000);
 
-    // Jellyfin 12 gives the home page back at a scroll position of its own: the rows off screen are read
+    // Jellyfin gives the home page back at a scroll position of its own: the rows off screen are read
     // when they come near it, so the top rows are brought back before the count.
     await page.evaluate(() => window.scrollTo(0, 0));
-    const allowed = JELLYFIN_12 ? [...LIVE_READS, ...TAB_READS] : [];
-    if (JELLYFIN_12) {
-        for (const path of LIVE_READS) {
-            await expect.poll(() => requests.since(before).filter((r) => r.path.endsWith(path)).length, { message: path }).toBe(1);
-        }
+    const allowed = [...LIVE_READS, ...TAB_READS];
+    for (const path of LIVE_READS) {
+        await expect.poll(() => requests.since(before).filter((r) => r.path.endsWith(path)).length, { message: path }).toBe(1);
     }
     await page.waitForTimeout(2000);
 
@@ -230,17 +224,12 @@ test('an open detail page issues no JellyUX request once loaded, for 30 s (PROC-
     await page.locator('.jux-widget-section').first().waitFor();
     const movies = await apiGet(env.admin, `/Items?recursive=true&includeItemTypes=Movie&limit=1&userId=${env.admin.id}`);
 
-    // Jellyfin 12 lists the collections itself (#collectionsCollapsible): JellyUX adds no section there
+    // Jellyfin lists the collections itself (#collectionsCollapsible): JellyUX adds no section there
     // (COMPAT-07); the breadcrumb still reads IncludedIn for the collection of its trail.
-    const detailReady = JELLYFIN_12
-        ? null
-        : page.waitForRequest((req) => req.url().includes('/JuxHomepage/Collections/IncludedIn/'));
     await page.evaluate((id) => { location.hash = `#/details?id=${id}&serverId=${window.ApiClient.serverId()}`; }, movies.Items[0].Id);
-    await (detailReady ?? page.locator('.libraryPage:not(.hide) #collectionsCollapsible').waitFor({ state: 'attached' }));
+    await page.locator('.libraryPage:not(.hide) #collectionsCollapsible').waitFor({ state: 'attached' });
     await page.waitForTimeout(2000);
-    if (JELLYFIN_12) {
-        await expect(page.locator('.jux-collections-section')).toHaveCount(0);
-    }
+    await expect(page.locator('.jux-collections-section')).toHaveCount(0);
 
     // The detail page's own playable-items query (Users/{id}/Items with Filters=IsNotFolder, a filter
     // no JellyUX script sends) can still arrive after the mark on a slow runner: it alone is left out.
@@ -261,12 +250,12 @@ test('a fresh install renders the seven native sections, each with cards (F-25)'
 });
 
 test('a long section title wraps left of the native scroll buttons at 390 px (KTW-04)', async ({ page }) => {
-    // Run at 390 px by both projects: the scroll buttons show with a mouse, and with touch on Jellyfin
-    // 10.11. Jellyfin 12 shows none in its touch layout, on its own sections too (COMPAT-12): the JellyUX
-    // sections follow it there, and their titles have nothing to wrap around.
+    // Run at 390 px by both projects: the scroll buttons show with a mouse. Jellyfin shows none in its
+    // touch layout, on its own sections too (COMPAT-12): the JellyUX sections follow it there, and their
+    // titles have nothing to wrap around.
     await page.setViewportSize({ width: 390, height: 844 });
     await login(page, env.admin);
-    if (JELLYFIN_12 && test.info().project.name === 'mobile') {
+    if (test.info().project.name === 'mobile') {
         await page.locator('.jux-widget-section .sectionTitle').first().waitFor();
         expect(await page.locator('.jux-widget-section .emby-scrollbuttons').count()).toBe(0);
         expect(await isPainted(page.locator('.jux-widget-section .sectionTitle').first())).toBe(true);
@@ -305,6 +294,29 @@ test('the three JellyUX tabs open, one pane at a time', async ({ page }) => {
     expect(errors).toEqual([]);
 });
 
+// The Legacy layouts keep the tab bar of the home page: the JellyUX tabs are buttons of it. The native
+// tabs controller rejects once per click on a tab it has no module for ("Cannot find module './'",
+// docs/troubleshooting.md): nothing else may be thrown.
+test('the three JellyUX tabs open from the tab bar of the Legacy layout', async ({ page }) => {
+    const errors = watchJuxErrors(page);
+    const thrown = [];
+    page.on('pageerror', (error) => thrown.push(String(error)));
+    await useLegacyLayout(page);
+    await login(page, env.admin);
+
+    for (const tab of TABS) {
+        await page.locator(`.emby-tab-button[data-index="${tab.index}"]`).click();
+        const pane = page.locator(`#${tab.id}:visible`);
+        await expect(pane).toHaveClass(/is-active/);
+        await expect(pane).not.toHaveText(/^\s*$/);
+        for (const other of TABS.filter((t) => t !== tab)) {
+            await expect(page.locator(`#${other.id}:visible`)).toHaveCount(0);
+        }
+    }
+    expect(errors).toEqual([]);
+    expect(thrown.filter((message) => !message.includes("Cannot find module './'"))).toEqual([]);
+});
+
 // FEAT-03.b: History opens on its Movies sub-tab; the Series progress is read only once its sub-tab is
 // opened, and the sub-tab shown is kept in the address.
 test('the History tab reads the series progress only when its Series sub-tab opens (FEAT-03.b)', async ({ page }) => {
@@ -332,7 +344,7 @@ test('an old link to the Statistics tab (tab 5) opens Statistics (FEAT-03.b)', a
     await page.evaluate(() => { location.hash = '#/home?tab=5'; });
 
     await expect(page).toHaveURL(/#\/home\?tab=4$/);
-    // Jellyfin 10.11 loads a new home view for the new address and keeps the old one hidden, panes included
+    // Jellyfin can load a new home view for the new address and keep the old one hidden, panes included
     // (E2-04): the visible pane is the one that counts.
     await expect(page.locator('#jux-tab-statistics:visible .jux-stat-card').first()).toBeVisible();
 });
@@ -380,10 +392,9 @@ test('a tab clicked before the tab scripts arrive shows its content once they do
     expect(errors).toEqual([]);
 });
 
-// Jellyfin 12 Modern layout: the entries arrive with the native header links, after them, so Favorites
+// Modern layout: the entries arrive with the native header links, after them, so Favorites
 // never moves. Polled every frame from a reload, by a script that runs before the page's own (D-13).
-test('the JellyUX entries arrive with the native header links and the bar stays still (F-42, Jellyfin 12)', async ({ page }) => {
-    test.skip(!JELLYFIN_12, 'Jellyfin 10.11 has no Modern header: the tab bar case below covers it');
+test('the JellyUX entries arrive with the native header links and the bar stays still (F-42, Modern layout)', async ({ page }) => {
     test.skip(test.info().project.name === 'mobile', 'no header links at 390 px in the Modern layout: the tabs are in the menu drawer');
     await login(page, env.admin);
     await page.locator('.jux-modern-tab').first().waitFor();
@@ -411,8 +422,8 @@ test('the JellyUX entries arrive with the native header links and the bar stays 
     expect(new Set(run.favoritesX).size).toBe(1);
 });
 
-test('the JellyUX tabs arrive with the native ones and the tab bar stays still (F-42)', async ({ page }) => {
-    test.skip(JELLYFIN_12, 'Jellyfin 12 Modern layout: no tab bar, the header case above covers it');
+test('the JellyUX tabs arrive with the native ones and the tab bar stays still (F-42, Legacy layout)', async ({ page }) => {
+    await useLegacyLayout(page);
     await login(page, env.admin);
     await page.locator('#jux-tabbtn-watchlist').waitFor();
     await page.evaluate(() => { location.hash = '#/movies.html'; });

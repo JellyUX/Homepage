@@ -9,13 +9,13 @@ applied keeps its panes, and the other plugin's buttons switch to the wrong, emp
 configuration page warns about it whenever Custom Tabs is installed.
 
 **Fix**: uninstall Custom Tabs by removing its folder from the Jellyfin plugins directory, then
-restart Jellyfin. Do not use **Disable** in **Administration > Plugins** for this: on Jellyfin 10.11 a
-disabled plugin is deleted at the next restart (see the README).
+restart Jellyfin.
 
 ## "Cannot find module './'" in the browser console when opening a JellyUX tab
 
-Each click on a JellyUX tab logs one `Uncaught (in promise) Error: Cannot find module './'` in the
-browser console. It is harmless: the tab opens normally. Jellyfin Web loads a page controller for
+In the Legacy layouts, a click on a JellyUX tab of the home tab bar can log one
+`Uncaught (in promise) Error: Cannot find module './'` in the browser console. It is harmless: the tab
+opens normally. Jellyfin Web loads a page controller for
 every home tab it is told about, and has one only for Home and Favorites; for any other tab (the
 JellyUX ones, or those of other plugins that add home tabs) that lookup fails, and Jellyfin does not
 catch the error. JellyUX leaves this native code path untouched rather than block it, since blocking
@@ -117,24 +117,14 @@ When the configuration comes back blank while such a copy exists, the admin page
 **Restore the saved configuration** button, and the server logs a warning at startup. Nothing is
 restored on its own: restore the copy, or save the page to keep the blank configuration instead.
 
-## JellyUX or File Transformation disappeared after a restart
+## The home page is native after File Transformation was disabled
 
-On Jellyfin 10.11, **Disable** in **Administration > Plugins** can delete the plugin at the next
-restart (Jellyfin issue [#15897](https://github.com/jellyfin/jellyfin/issues/15897), fixed in 12.0).
-At startup Jellyfin sorts the plugins by name and walks the list from the end: a disabled plugin
-found after an active one is deleted, and this is only logged at the Debug level. Whether it happens
-depends on the other plugins installed: on a server with Media Bar or TMDb Box Sets, both sort after
-JellyUX Homepage.
+**Disable** in **Administration > Plugins** keeps a plugin installed. With File Transformation
+disabled, nothing injects JellyUX into the web client after the next restart and the home page is
+native. The JellyUX admin page warns in its banner while File Transformation is disabled, before the
+restart: enable it again, then restart Jellyfin.
 
-This applies to File Transformation too: once deleted, nothing injects JellyUX into the web client
-and the home page is native. The JellyUX admin page warns in its banner while JellyUX or File
-Transformation is disabled, before the restart: enable it again before restarting. On Jellyfin 12,
-which keeps a disabled plugin, the banner only warns about File Transformation: after the restart,
-JellyUX shows nothing until File Transformation is enabled again.
-
-To turn JellyUX off, uncheck **Enable JellyUX Homepage** on its configuration page instead. If the
-plugin is already gone, reinstall it from the plugin catalog: its settings are kept, as the
-configuration file and the data folder are not deleted.
+To turn JellyUX off, uncheck **Enable JellyUX Homepage** on its configuration page.
 
 ## Home page falls back to native rendering after a Jellyfin update
 

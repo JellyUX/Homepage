@@ -57,8 +57,6 @@
   "admin.warning.restore.failed": "The saved configuration could not be restored.",
   "admin.warning.FileTransformationMissing": "The File Transformation plugin is not installed: JellyUX Homepage cannot inject anything into the web client. Install jellyfin-plugin-file-transformation and restart Jellyfin.",
   "admin.warning.FileTransformationOutdated": "File Transformation is older than 3.0: the web client may keep an old copy of the page after a JellyUX update. Update File Transformation to 3.0 or later, then restart Jellyfin.",
-  "admin.warning.JellyUXDisabled": "JellyUX Homepage is disabled in Administration > Plugins: on Jellyfin 10.11, a disabled plugin is deleted at the next restart if an active plugin sorts after it by name. Enable it again before restarting, and use the \"Enable JellyUX Homepage\" option below to turn it off instead.",
-  "admin.warning.FileTransformationDisabled": "File Transformation is disabled in Administration > Plugins: on Jellyfin 10.11, a disabled plugin is deleted at the next restart if an active plugin sorts after it by name, and JellyUX then shows nothing. Enable it again before restarting.",
   "admin.warning.FileTransformationDisabledUntilRestart": "File Transformation is disabled in Administration > Plugins: after the next restart, JellyUX shows nothing. Enable it again before restarting.",
   "admin.warning.HomeHookNotFound": "Jellyfin Web has changed: JellyUX could not patch the home page and Jellyfin shows its native home screen. Check the JellyUX releases for a compatible version.",
   "admin.warning.HomeChunkMissing": "JellyUX found no home page file to patch in the web client: Jellyfin shows its native home screen. Check the JellyUX releases for a compatible version.",
@@ -70,7 +68,7 @@
   "admin.warning.TMDbUnreachable": "TMDb could not be reached from this server: some TMDb lists were not refreshed. Check the server's internet access; they are asked again at the next scheduled refresh.",
   "admin.general.title": "General",
   "admin.general.enable.label": "Enable JellyUX Homepage",
-  "admin.general.enable.help": "Show JellyUX widgets on the home screen. Disable to revert to the native Jellyfin home screen. To turn JellyUX off, always use this switch, never Disable on the plugin in the Jellyfin dashboard: Jellyfin 10.11 then deletes the plugin at the next restart.",
+  "admin.general.enable.help": "Show JellyUX widgets on the home screen. Disable to revert to the native Jellyfin home screen.",
 
   "admin.modules.title": "Modules",
   "admin.modules.help": "A disabled module is not loaded at all. Changes apply after a page reload.",

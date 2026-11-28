@@ -2,7 +2,6 @@ using System.Text.Json;
 using Jellyfin.Plugin.JuxHomepage.Configuration;
 using Jellyfin.Plugin.JuxHomepage.IO;
 using MediaBrowser.Common.Plugins;
-using MediaBrowser.Controller;
 using MediaBrowser.Model.Plugins;
 
 namespace Jellyfin.Plugin.JuxHomepage.Inject;
@@ -28,16 +27,7 @@ public class CoexistenceWarnings
     public const string FileTransformationOutdated = "FileTransformationOutdated";
 
     /// <summary>
-    /// Warning code: JellyUX is disabled in the dashboard. Jellyfin 10.11 deletes a disabled plugin at
-    /// the next restart when an active plugin sorts after it by name (FIAB-06).
-    /// </summary>
-    public const string JellyUXDisabled = "JellyUXDisabled";
-
-    /// <summary>Warning code: FileTransformation is disabled, same deletion risk, and nothing is injected after it (FIAB-06).</summary>
-    public const string FileTransformationDisabled = "FileTransformationDisabled";
-
-    /// <summary>
-    /// Warning code: FileTransformation is disabled on Jellyfin 12, which keeps a disabled plugin: nothing is
+    /// Warning code: FileTransformation is disabled. Jellyfin keeps a disabled plugin, so nothing is
     /// injected after the next restart (BKL-64).
     /// </summary>
     public const string FileTransformationDisabledUntilRestart = "FileTransformationDisabledUntilRestart";
@@ -59,12 +49,6 @@ public class CoexistenceWarnings
     private static readonly Guid FileTransformationId = Guid.Parse("5e87cc92-571a-4d8d-8d98-d2d4147f9f90");
     private static readonly Version FileTransformationMinimum = new(3, 0);
 
-    // Jellyfin 12.0 stopped deleting a disabled plugin at the next restart (jellyfin/jellyfin#17521).
-    private static readonly Version KeepsDisabledPluginsFrom = new(12, 0);
-
-    // Plugin.Id: JellyUX reads its own status, which stays loaded until the restart that deletes it.
-    private static readonly Guid JellyUXId = Guid.Parse("3adf1f1f-1541-4e47-b9e3-34d2d2968af6");
-
     // CustomTabsPlugin.Id in jellyfin-plugin-custom-tabs. FileTransformation runs only one pipeline
     // per file pattern: both plugins patch the home-html chunk, so one of them loses its tabs.
     private static readonly Guid CustomTabsId = Guid.Parse("fbacd0b6-fd46-4a05-b0a4-2045d6a135b0");
@@ -74,7 +58,6 @@ public class CoexistenceWarnings
     private readonly PatchStatus _patchStatus;
     private readonly ConfigurationBackup _backup;
     private readonly IFileSystem _fileSystem;
-    private readonly IServerApplicationHost _applicationHost;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CoexistenceWarnings"/> class.
@@ -84,15 +67,13 @@ public class CoexistenceWarnings
     /// <param name="patchStatus">The patch state the startup dry run found.</param>
     /// <param name="backup">The saved copy of the configuration.</param>
     /// <param name="fileSystem">File system abstraction, to read a plugin's manifest on disk.</param>
-    /// <param name="applicationHost">The server, whose version tells whether Disable deletes a plugin.</param>
-    public CoexistenceWarnings(FileTransformationDetector detector, IPluginManager pluginManager, PatchStatus patchStatus, ConfigurationBackup backup, IFileSystem fileSystem, IServerApplicationHost applicationHost)
+    public CoexistenceWarnings(FileTransformationDetector detector, IPluginManager pluginManager, PatchStatus patchStatus, ConfigurationBackup backup, IFileSystem fileSystem)
     {
         _detector = detector;
         _pluginManager = pluginManager;
         _patchStatus = patchStatus;
         _backup = backup;
         _fileSystem = fileSystem;
-        _applicationHost = applicationHost;
     }
 
     /// <summary>
@@ -104,12 +85,12 @@ public class CoexistenceWarnings
         var plugins = _pluginManager.Plugins.ToList();
 
         // Disable writes Disabled to meta.json and leaves Restart in memory until the restart, as Enable
-        // does: only the manifest on disk tells them apart (PluginManager.ProcessAlternative, 10.11.10).
+        // does: only the manifest on disk tells them apart (PluginManager.ProcessAlternative).
         var disabledOnDisk = plugins
             .Where(p => p.Manifest.Status == PluginStatus.Restart && ManifestOnDiskSaysDisabled(p.Path, _fileSystem))
             .Select(p => p.Id)
             .ToHashSet();
-        return Build(_detector.IsAvailable(), plugins, _patchStatus.LoadSections, _patchStatus.TabsAnchor, _backup.IsResetPending, disabledOnDisk, _detector.GetAssemblyVersion(), _applicationHost.ApplicationVersion);
+        return Build(_detector.IsAvailable(), plugins, _patchStatus.LoadSections, _patchStatus.TabsAnchor, _backup.IsResetPending, disabledOnDisk, _detector.GetAssemblyVersion());
     }
 
     /// <summary>
@@ -151,10 +132,6 @@ public class CoexistenceWarnings
     /// The loaded FileTransformation assembly's version, read when the plugin manager lists no FileTransformation
     /// under its id (DEC-P05-6); the manifest version, the one the dashboard shows, wins otherwise.
     /// </param>
-    /// <param name="serverVersion">
-    /// The Jellyfin server version, read at run time so that a 10.11 build loaded on Jellyfin 12 tells right
-    /// (BKL-64); null keeps the 10.11 warnings.
-    /// </param>
     /// <returns>The warning codes.</returns>
     public static IReadOnlyList<string> Build(
         bool fileTransformationAvailable,
@@ -163,8 +140,7 @@ public class CoexistenceWarnings
         bool? tabsAnchor,
         bool configurationReset,
         IReadOnlySet<Guid>? disabledOnDisk = null,
-        Version? fileTransformationAssemblyVersion = null,
-        Version? serverVersion = null)
+        Version? fileTransformationAssemblyVersion = null)
     {
         var installed = plugins.ToList();
         bool IsDisabled(LocalPlugin p) => p.Manifest.Status == PluginStatus.Disabled || disabledOnDisk?.Contains(p.Id) == true;
@@ -186,18 +162,11 @@ public class CoexistenceWarnings
             warnings.Add(FileTransformationOutdated);
         }
 
-        // Only the status is read, not Jellyfin's name order (DEC-P05-7): the order is internal to
-        // DiscoverPlugins and the message says the deletion happens if an active plugin sorts after. Jellyfin
-        // 12 keeps a disabled plugin: a disabled JellyUX is then what the administrator asked for.
-        var deletesDisabled = serverVersion is null || serverVersion < KeepsDisabledPluginsFrom;
-        if (deletesDisabled && installed.Any(p => p.Id == JellyUXId && IsDisabled(p)))
-        {
-            warnings.Add(JellyUXDisabled);
-        }
-
+        // Jellyfin keeps a disabled plugin (since 12.0, jellyfin/jellyfin#17521): a disabled JellyUX is what
+        // the administrator asked for, a disabled FileTransformation stops the injection after the restart.
         if (installed.Any(p => p.Id == FileTransformationId && IsDisabled(p)))
         {
-            warnings.Add(deletesDisabled ? FileTransformationDisabled : FileTransformationDisabledUntilRestart);
+            warnings.Add(FileTransformationDisabledUntilRestart);
         }
 
         if (loadSections == LoadSectionsPatchState.HookNotFound)

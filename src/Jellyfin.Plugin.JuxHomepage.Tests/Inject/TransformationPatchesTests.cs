@@ -100,7 +100,7 @@ public sealed class TransformationPatchesTests
     }
 
     [Fact]
-    public void TryPatchLoadSections_Jellyfin10Chunk_SplicesTheDefaultExportAccess()
+    public void TryPatchLoadSections_DefaultExportChunk_SplicesTheDefaultExportAccess()
     {
         var (content, outcome) = TransformationPatches.TryPatchLoadSections(LoadSectionsChunk, FragmentTemplate);
 

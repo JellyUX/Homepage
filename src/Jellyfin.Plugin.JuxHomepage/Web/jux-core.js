@@ -419,7 +419,7 @@
         }
     }
 
-    // The element of id in the home view on screen. Jellyfin keeps up to 3 views in the document: 10.11 loads
+    // The element of id in the home view on screen. Jellyfin keeps up to 3 views in the document: it can load
     // a new home view for a new address (#/home?tab=4) and keeps the old one hidden, JellyUX panes included
     // (E2-04), so the first element of the id can be the hidden one. Else the first element of the id.
     function homePane(id) {

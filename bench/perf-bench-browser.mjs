@@ -342,7 +342,7 @@ export async function measurePage(context, { lowend = false, doBack = true, doTa
             if (process.env.PERF_DEBUG) { console.error(new Date().toISOString(), 'tab', tab.name); }
             const res = await page.evaluate(({ index, id, timeout }) => new Promise((resolve) => {
                 const t0 = performance.now();
-                // The tab bar button (Jellyfin 10.11, Legacy layout), else the entry of the Jellyfin 12 Modern header.
+                // The tab bar button (Legacy layout), else the entry of the Modern header.
                 const btn = document.querySelector(`.emby-tab-button[data-index="${index}"]`) ||
                     document.querySelector(`.jux-modern-tab[data-jux-tab="${index}"]`);
                 if (!btn) { resolve({ error: 'no tab button' }); return; }

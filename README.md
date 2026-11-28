@@ -7,7 +7,7 @@
 <p align="center">
   <img src="https://github.com/JellyUX/Homepage/actions/workflows/ci.yml/badge.svg" alt="Build">
   <img src="https://img.shields.io/github/v/release/JellyUX/Homepage" alt="Version">
-  <img src="https://img.shields.io/badge/Jellyfin-10.11.11%20%7C%2012.4-orange" alt="Jellyfin">
+  <img src="https://img.shields.io/badge/Jellyfin-12.4-orange" alt="Jellyfin">
   <img src="https://img.shields.io/badge/license-GPL--3.0-green" alt="License">
   <a href="https://jellyux.github.io/Homepage/"><img src="https://img.shields.io/badge/docs-online-blue" alt="Documentation"></a>
 </p>
@@ -20,20 +20,20 @@ A modular home screen engine for Jellyfin that replaces the default home page wi
 
 ## Prerequisites
 
-- **Jellyfin** 10.11.9 or later in the 10.11 series (validated on 10.11.11), or Jellyfin 12.0 or later
-  (validated on 12.4). Each release has one build per line, same version number with the line as last
-  part: `X.Y.Z.10` for 10.11 (.NET 9), `X.Y.Z.12` for Jellyfin 12 (.NET 10). The catalog offers each
-  server the build made for it. A copy installed by hand on an older server, or a 10.11 build on a
-  Jellyfin 12 server, does not work: Jellyfin marks the first *NotSupported* and may delete it at the
-  next restart; the second leaves the JellyUX sections empty, and the dashboard activity log names each
-  section that failed for this reason once JellyUX has tried to read it.
-- **Jellyfin 12, current limits**: the JellyUX home sections show, and the detail page keeps the
-  collections section Jellyfin 12 has of its own instead of adding the JellyUX one. The tabs (Watchlist,
-  History, Statistics) show in both layouts (see [Moving to Jellyfin 12](#moving-to-jellyfin-12)), and the
-  breadcrumb of a detail page lies under the top bar of the Modern layout. The movie and series lists of
-  a library keep the page buttons of Jellyfin 12: the JellyUX infinite scroll stays a Jellyfin 10.11
-  feature. Coming back to the home page, Jellyfin 12 builds it anew: JellyUX paints the sections it read
-  in the last 5 minutes again, and reads only Continue Watching, Next Up and the watchlist.
+- **Jellyfin** 12.0 or later (validated on 12.4). Releases are numbered `X.Y.Z.12`.
+- **Jellyfin 10.11 is no longer supported** since JellyUX Homepage 3.0.0. The last release for it is
+  2.20.0: its archive `jellyux-homepage_2.20.0.10.zip` stays on the
+  [2.20.0 release page](https://github.com/JellyUX/Homepage/releases/tag/v2.20.0), to install by hand;
+  the plugin catalog no longer lists it. A build made for another Jellyfin version does not work: a
+  2.x build for 10.11 left on a Jellyfin 12 server shows empty sections, and the dashboard activity log
+  names each section that failed for this reason once JellyUX has tried to read it.
+- **Layouts**: the detail page keeps the collections section Jellyfin has of its own instead of adding
+  the JellyUX one. The tabs (Watchlist, History, Statistics) show in both layouts (see
+  [Moving to Jellyfin 12](#moving-to-jellyfin-12)), and the breadcrumb of a detail page lies under the
+  top bar of the Modern layout. The JellyUX infinite scroll of the movie and series lists of a library
+  works in the Legacy layouts; the Modern layout keeps its page buttons. Coming back to the home page,
+  Jellyfin builds it anew: JellyUX paints the sections it read in the last 5 minutes again, and reads
+  only Continue Watching, Next Up and the watchlist.
 - **[File Transformation plugin](https://github.com/IAmParadox27/jellyfin-plugin-file-transformation)** 3.0 or later, the build for your Jellyfin version (required - JellyUX uses it to inject its scripts into the Jellyfin web client; from 3.0 the transformed `index.html` is revalidated on every load, so a change to the module switches applies at the next page reload)
 
 ---
@@ -54,13 +54,13 @@ A modular home screen engine for Jellyfin that replaces the default home page wi
 1. Back up the Jellyfin configuration folder before upgrading the server.
 2. Upgrade the server. At its first start, Jellyfin 12 migrates the library and removes every item whose
    media file is gone from the disk: check the item counts of your libraries afterwards.
-3. In **Administration > Plugins**, update JellyUX Homepage: the catalog offers the Jellyfin 12 build
-   (`X.Y.Z.12`). Update File Transformation to 3.0 or later, the build for your Jellyfin version, then
-   restart Jellyfin. A 10.11 build left on Jellyfin 12 shows empty sections.
+3. In **Administration > Plugins**, update JellyUX Homepage to 3.0.0 or later (`X.Y.Z.12`). Update
+   File Transformation to 3.0 or later, the build for your Jellyfin version, then restart Jellyfin. A
+   build for 10.11 left on Jellyfin 12 shows empty sections.
 4. The JellyUX tabs follow the layout of each browser (user settings, **Display**, **Display mode**).
    In the Modern layout, the default of Jellyfin 12, they are entries of the top bar next to
    **Favorites**, and of the menu drawer on a narrow screen. In **Desktop (Legacy)** or
-   **Mobile (Legacy)** they stay in the tab bar of the home page, as on Jellyfin 10.11. Jellyfin may
+   **Mobile (Legacy)** they stay in the tab bar of the home page. Jellyfin may
    drop the Legacy layout in a later release; the Modern entries do not depend on it.
    Another plugin that also adds Modern entries to the home page tabs (Custom Tabs) takes the same
    positions (`#/home?tab=2` and after): keep one of the two.
@@ -151,12 +151,8 @@ JellyUX Homepage is built to coexist cleanly with other popular Jellyfin customi
 **Turning JellyUX off**
 
 Uncheck **Enable JellyUX Homepage** at the top of the plugin's configuration page: the native home
-screen comes back immediately. Never use **Disable** on the plugin in **Administration > Plugins**:
-on Jellyfin 10.11 a disabled plugin is deleted at the next restart (Jellyfin issue
-[#15897](https://github.com/jellyfin/jellyfin/issues/15897), fixed in 12.0 by
-[#17521](https://github.com/jellyfin/jellyfin/pull/17521) and not backported to 10.11). On Jellyfin 12
-the plugin stays installed, but a disabled File Transformation still leaves JellyUX out of the web
-client after the restart.
+screen comes back immediately. **Disable** in **Administration > Plugins** keeps the plugin installed,
+but a disabled File Transformation leaves JellyUX out of the web client after the restart.
 
 **Custom Tabs cannot be installed alongside JellyUX**
 

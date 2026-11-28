@@ -38,8 +38,8 @@
     // -------------------------------------------------------------------------
 
     // The Modern home of Jellyfin 12 is a React route: leaving it unmounts the view, coming back mounts a
-    // new one and calls loadSections again (Jellyfin 10.11 kept the view, with no request on the way back;
-    // native 12 answers from its own query cache). The Sections pages and the rows read in the last 5 min
+    // new one and calls loadSections again (the native home answers from its own query cache). The
+    // Sections pages and the rows read in the last 5 min
     // for the same user and language are kept here and painted again with no request, each row once per
     // mount: a later refresh of a row (retry, playback event) reads the server. The playback rows and the
     // watchlist, which the page just left can change, are never painted from here (V17).

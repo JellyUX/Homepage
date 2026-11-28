@@ -409,9 +409,9 @@ describe('library infinite scroll, end of the list (FIAB-01)', () => {
         expect(document.querySelectorAll('.jux-infinite-sentinel')).toHaveLength(0);
     });
 
-    // COMPAT-10: the item list of a Jellyfin 12 library is a React view with its own page buttons, the
+    // COMPAT-10: the item list of a library in the Modern layout is a React view with its own page buttons, the
     // cards straight in the page, no #moviesTab pane: JellyUX leaves it to its native paging.
-    it('leaves the paged React list of a Jellyfin 12 library alone: no sentinel, no query', async () => {
+    it('leaves the paged React list of the Modern layout alone: no sentinel, no query', async () => {
         const getJSON = vi.fn().mockResolvedValue({ Items: [], TotalRecordCount: 4 });
         await setUpLibrary(getJSON, '<div id="moviesPage" class="page libraryPage"><div class="padded-bottom-page">' +
             '<div class="itemsContainer vertical-wrap">' + '<div class="card"></div>'.repeat(4) + '</div></div></div>');

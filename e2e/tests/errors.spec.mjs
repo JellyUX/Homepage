@@ -6,10 +6,9 @@ import { env, TABS, login, openTab } from '../helpers.mjs';
 // requests, so the shared server of the job stays up.
 
 /**
- * Records unhandled promise rejections of the page in window.__juxRejections. Jellyfin's own tab
- * switch rejects once per click on a tab index it has no controller for ("Cannot find module './'",
- * main bundle), with or without an outage (measured on 10.11.10): that one native rejection is left
- * out, every other one fails the test.
+ * Records unhandled promise rejections of the page in window.__juxRejections. Jellyfin's own tabs
+ * controller rejects on a JellyUX tab index, with or without an outage: that one native rejection is
+ * left out, every other one fails the test.
  */
 async function watchRejections(page) {
     await page.addInitScript(() => {
@@ -17,11 +16,10 @@ async function watchRejections(page) {
         window.addEventListener('unhandledrejection', (event) => {
             const reason = String(event.reason && (event.reason.stack || event.reason));
             // The native tabs controller choking on a JellyUX tab index, a native rejection with no effect:
-            // Jellyfin 10.11 finds no tab module for it, the hidden legacy tab bar of the Jellyfin 12 Modern
-            // home has no button at that index when the address names it (D-13, DR-025).
-            const nativeTabIndex = reason.startsWith("Error: Cannot find module './'") ||
-                (reason.startsWith("TypeError: Cannot read properties of undefined (reading 'classList')") &&
-                    reason.includes('parentWithClass') && reason.includes('selectedIndex'));
+            // the hidden legacy tab bar of the Modern home has no button at that index when the address
+            // names it (D-13, DR-025).
+            const nativeTabIndex = reason.startsWith("TypeError: Cannot read properties of undefined (reading 'classList')") &&
+                reason.includes('parentWithClass') && reason.includes('selectedIndex');
             if (!nativeTabIndex) {
                 window.__juxRejections.push(reason);
             }

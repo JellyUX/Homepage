@@ -70,8 +70,9 @@ public static class TransformationPatches
     private static readonly Regex ModuleStartRegex =
         new Regex(@"(?<![\w$])\d+:(?:function\(\w+,\w+,\w+\)\{|\(\w+,\w+,\w+\)=>\{)", RegexOptions.Compiled);
 
-    // The access the loadSections module reads getCardsHtml through: "u.default" on Jellyfin 10.11,
-    // "p.Ay" on 12.3 (the cardBuilder module gained named exports, so webpack mangles the default one).
+    // The access the loadSections module reads getCardsHtml through: "p.Ay" on Jellyfin 12.3 and 12.4
+    // (the cardBuilder module has named exports, so webpack mangles the default one), "u.default" for a
+    // module with a default export alone.
     private static readonly Regex CardBuilderAccessRegex =
         new Regex(@"(?<![\w$.])([A-Za-z_$][\w$]*)\.([A-Za-z_$][\w$]*)\.getCardsHtml\b", RegexOptions.Compiled);
 

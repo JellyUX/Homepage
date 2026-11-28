@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { env, JELLYFIN_12, login, watchJuxErrors, adminToken, pluginConfiguration, isPainted, touchSwipe } from '../helpers.mjs';
+import { env, login, watchJuxErrors, adminToken, pluginConfiguration, isPainted, touchSwipe } from '../helpers.mjs';
 
 // KTW-01: a featured section, alone on the home page so its place does not depend on the others. The
 // configuration is restored after each test. The bench movies with a backdrop are listed in env.json.

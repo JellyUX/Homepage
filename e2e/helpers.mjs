@@ -3,9 +3,14 @@ import { expect } from '@playwright/test';
 
 export const env = JSON.parse(readFileSync(new URL('./.work/env.json', import.meta.url), 'utf8'));
 
-// Jellyfin 12 serves the Modern home by default: the JellyUX tabs are entries of its header (openTab). It
-// also lists an item's collections itself.
-export const JELLYFIN_12 = /:12(\.|$)/.test(env.image);
+/**
+ * Makes the pages of a test use the Legacy desktop layout of Jellyfin (user settings, Display, Display
+ * mode: "Desktop (Legacy)"), which keeps the home tab bar and the library pages with #moviesTab. The
+ * default is the Modern layout. Call it before login.
+ */
+export async function useLegacyLayout(page) {
+    await page.addInitScript(() => { window.localStorage.setItem('layout', 'desktop-legacy'); });
+}
 
 // The seven native widgets a fresh install seeds (NativeWidgetDefaults), in layout order.
 export const NATIVE_SECTIONS = [
@@ -25,14 +30,10 @@ export const TABS = [
 ];
 
 /**
- * Opens a JellyUX home tab the way a user does: its button in the tab bar on Jellyfin 10.11, its entry in
- * the header of the Jellyfin 12 Modern layout, in the menu drawer on a narrow screen (D-13).
+ * Opens a JellyUX home tab the way a user does in the Modern layout: its entry in the header, in the menu
+ * drawer on a narrow screen (D-13).
  */
 export async function openTab(page, tab) {
-    if (!JELLYFIN_12) {
-        await page.locator(`.emby-tab-button[data-index="${tab.index}"]`).click();
-        return;
-    }
     await page.locator('header.MuiAppBar-root').waitFor();
     const wide = (await page.locator('header.MuiAppBar-root .MuiStack-root').count()) > 0;
     if (!wide) {
@@ -133,7 +134,7 @@ export async function apiGet(user, route) {
 }
 
 // The native queries behind the home page sections (A-08): the library views, Continue Watching, Next Up
-// and one Items/Latest per recently added section, in their 10.11 and older `Users/{id}/...` forms.
+// and one Items/Latest per recently added section, the older `Users/{id}/...` forms included.
 const NATIVE_HOME_QUERY = /\/(UserViews|Users\/[0-9a-f-]+\/Views|UserItems\/Resume|Users\/[0-9a-f-]+\/Items\/Resume|Shows\/NextUp|Items\/Latest)$/i;
 
 /**
@@ -192,7 +193,7 @@ export function carriedRows(page) {
 /**
  * A finger swiping a row sideways, as touch events (touchStart, moves every frame, touchEnd): the
  * synthesized scroll gesture of the DevTools protocol moves no row at all on Jellyfin 12, native rows
- * included, while touch events scroll both lines like a real finger (COMPAT-12).
+ * included, while touch events scroll them like a real finger (COMPAT-12).
  */
 export async function touchSwipe(cdp, page, { x, y, distance }) {
     const steps = 12;
