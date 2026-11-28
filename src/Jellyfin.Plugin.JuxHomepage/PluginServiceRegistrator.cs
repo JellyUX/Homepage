@@ -122,6 +122,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             sp.GetRequiredService<IFileSystem>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<ImportedListStore>>()));
+        serviceCollection.AddSingleton<ListMatchingService>();
         // WidgetService takes the scoring service as its personalization state, passed here rather than
         // registered a second time as IPersonalizationState, so one owner disposes it once. Its other
         // collaborators are resolved from the container.

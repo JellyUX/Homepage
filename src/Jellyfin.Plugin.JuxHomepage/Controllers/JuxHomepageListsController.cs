@@ -17,14 +17,81 @@ namespace Jellyfin.Plugin.JuxHomepage.Controllers;
 public class JuxHomepageListsController : ControllerBase
 {
     private readonly ImportedListStore _store;
+    private readonly ListMatchingService _matching;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="JuxHomepageListsController"/> class.
     /// </summary>
     /// <param name="store">The imported lists.</param>
-    public JuxHomepageListsController(ImportedListStore store)
+    /// <param name="matching">The matching of the lists to the library.</param>
+    public JuxHomepageListsController(ImportedListStore store, ListMatchingService matching)
     {
         _store = store;
+        _matching = matching;
+    }
+
+    /// <summary>
+    /// Returns the matching report of a list: how many entries were found and how, and the entries not
+    /// found, ambiguous, matched with a year one off or matched through TMDb.
+    /// </summary>
+    /// <param name="id">The list.</param>
+    /// <returns>200 with the report; 404 for an unknown list.</returns>
+    [HttpGet("Lists/{id}/Report")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public ActionResult<ListReport> GetListReport([FromRoute] Guid id)
+    {
+        return _matching.GetReport(id) is { } report ? Ok(report) : NotFound();
+    }
+
+    /// <summary>Matches a list to the library again, in the background.</summary>
+    /// <param name="id">The list.</param>
+    /// <returns>202 once the matching is queued; 404 for an unknown list; 409 when the description of the list cannot be read.</returns>
+    [HttpPost("Lists/{id}/Match")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    [ProducesResponseType(StatusCodes.Status202Accepted)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public IActionResult MatchList([FromRoute] Guid id)
+    {
+        switch (_store.Read(id).Status)
+        {
+            case StoredReadStatus.Missing:
+                return NotFound();
+            case StoredReadStatus.Damaged:
+                return Conflict(new ImportedListError(nameof(ListCorrectionOutcome.Damaged)));
+            default:
+                _matching.Queue(id);
+                return Accepted();
+        }
+    }
+
+    /// <summary>
+    /// Saves the correction of one entry of a list (pin a library item, forbid any match, or remove the
+    /// correction when the request names neither), then matches the list again.
+    /// </summary>
+    /// <param name="id">The list.</param>
+    /// <param name="correction">The correction.</param>
+    /// <returns>204 once saved; 400 for an unknown entry or library item; 404 for an unknown list; 409 when a stored file of the list is damaged; 500 when it could not be stored.</returns>
+    [HttpPut("Lists/{id}/Corrections")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+    public ActionResult SetListCorrection([FromRoute] Guid id, [FromBody] ListCorrectionRequest correction)
+    {
+        var outcome = _matching.SetCorrection(id, correction);
+        return outcome switch
+        {
+            ListCorrectionOutcome.Saved => NoContent(),
+            ListCorrectionOutcome.UnknownList => NotFound(),
+            ListCorrectionOutcome.Damaged => Conflict(new ImportedListError(outcome.ToString())),
+            ListCorrectionOutcome.NotStored => StatusCode(StatusCodes.Status500InternalServerError, new ImportedListError(outcome.ToString())),
+            _ => BadRequest(new ImportedListError(outcome.ToString()))
+        };
     }
 
     /// <summary>Returns the imported lists, damaged ones included.</summary>
@@ -57,9 +124,13 @@ public class JuxHomepageListsController : ControllerBase
         }
 
         var list = _store.Create(CleanName(name) ?? document!.Name ?? string.Empty, source!, document!);
-        return list is null
-            ? StatusCode(StatusCodes.Status500InternalServerError, new ImportedListError("NotStored"))
-            : StatusCode(StatusCodes.Status201Created, ImportedListSummary.From(list.Id, new(StoredReadStatus.Ok, list, false)));
+        if (list is null)
+        {
+            return StatusCode(StatusCodes.Status500InternalServerError, new ImportedListError("NotStored"));
+        }
+
+        _matching.Queue(list.Id);
+        return StatusCode(StatusCodes.Status201Created, ImportedListSummary.From(list.Id, new(StoredReadStatus.Ok, list, false)));
     }
 
     /// <summary>
@@ -91,22 +162,21 @@ public class JuxHomepageListsController : ControllerBase
         }
 
         var (outcome, list) = _store.ReplaceSource(id, source!, document!);
-        return outcome switch
+        switch (outcome)
         {
-            ListWriteOutcome.Written => Ok(ImportedListSummary.From(id, new(StoredReadStatus.Ok, list, false))),
-            ListWriteOutcome.Missing => NotFound(),
-            _ => StatusCode(StatusCodes.Status500InternalServerError, new ImportedListError("NotStored"))
-        };
+            case ListWriteOutcome.Written:
+                _matching.Queue(id);
+                return Ok(ImportedListSummary.From(id, new(StoredReadStatus.Ok, list, false)));
+            case ListWriteOutcome.Missing:
+                return NotFound();
+            default:
+                return StatusCode(StatusCodes.Status500InternalServerError, new ImportedListError("NotStored"));
+        }
     }
 
     private static string? CleanName(string? name)
     {
-        var cleaned = new string((name ?? string.Empty).Where(c => !char.IsControl(c)).ToArray()).Trim();
-        if (cleaned.Length > ListCsvReader.MaxTitleLength)
-        {
-            cleaned = cleaned[..ListCsvReader.MaxTitleLength].TrimEnd();
-        }
-
+        var cleaned = ListCsvReader.Cut(name ?? string.Empty);
         return cleaned.Length == 0 ? null : cleaned;
     }
 

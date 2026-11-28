@@ -59,7 +59,10 @@ internal static class NameSearch
         return entries.Where(e => Fold(nameOf(e) ?? string.Empty).Contains(folded, StringComparison.Ordinal)).ToList();
     }
 
-    private static string Fold(string value)
+    /// <summary>Lower-cases a text and removes its accents.</summary>
+    /// <param name="value">The text.</param>
+    /// <returns>The folded text.</returns>
+    internal static string Fold(string value)
     {
         var decomposed = value.Normalize(NormalizationForm.FormD);
         var builder = new StringBuilder(decomposed.Length);

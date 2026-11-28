@@ -508,6 +508,60 @@ public sealed class TMDbApiClientTests
         Assert.Null(await client.GetMovieExternalIdsAsync(1, CancellationToken.None));
     }
 
+    [Fact]
+    public async Task SearchMovieAsync_SendsTheTitleAndTheYear_AndReadsTheYearOfEachResult()
+    {
+        var handler = new StubHttpMessageHandler(() => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(
+                "{\"page\":1,\"results\":[{\"id\":603,\"title\":\"The Matrix\",\"release_date\":\"1999-03-31\"},{\"id\":7,\"release_date\":\"\"}]}",
+                System.Text.Encoding.UTF8,
+                "application/json")
+        });
+        var client = BuildClient(handler, V3Key);
+
+        var results = await client.SearchMovieAsync("Amélie & co", 1999, CancellationToken.None);
+
+        Assert.Equal([(603, (int?)1999), (7, null)], results!.Select(r => (r.Id, r.Year)));
+        Assert.StartsWith("/3/search/movie", handler.LastRequestUri!.AbsolutePath, StringComparison.Ordinal);
+        Assert.Contains("query=Am%C3%A9lie%20%26%20co", handler.LastRequestUri.Query, StringComparison.Ordinal);
+        Assert.Contains("year=1999", handler.LastRequestUri.Query, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SearchShowAsync_ReadsTheFirstAirYear_AndAnEmptyAnswerIsNotAFailure()
+    {
+        var handler = new StubHttpMessageHandler(
+            () => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"results\":[{\"id\":87108,\"first_air_date\":\"2019-05-06\"}]}", System.Text.Encoding.UTF8, "application/json")
+            },
+            () => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"results\":[]}", System.Text.Encoding.UTF8, "application/json")
+            });
+        var client = BuildClient(handler, V3Key);
+
+        var found = await client.SearchShowAsync("Chernobyl", 2019, CancellationToken.None);
+        var nothing = await client.SearchShowAsync("Nowhere", 2019, CancellationToken.None);
+
+        Assert.Equal(2019, Assert.Single(found!).Year);
+        Assert.StartsWith("/3/search/tv", handler.LastRequestUri!.AbsolutePath, StringComparison.Ordinal);
+        Assert.NotNull(nothing);
+        Assert.Empty(nothing);
+    }
+
+    [Fact]
+    public async Task SearchMovieAsync_RateLimitedOrWithoutAKey_AnswersNullNotAnEmptyList()
+    {
+        var limited = new StubHttpMessageHandler(() => new HttpResponseMessage(HttpStatusCode.TooManyRequests));
+        var unused = new StubHttpMessageHandler();
+
+        Assert.Null(await BuildClient(limited, V3Key).SearchMovieAsync("Heat", 1995, CancellationToken.None));
+        Assert.Null(await BuildClient(unused, null).SearchMovieAsync("Heat", 1995, CancellationToken.None));
+        Assert.Equal((1, 0), (limited.CallCount, unused.CallCount));
+    }
+
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------

@@ -94,6 +94,27 @@ public interface ITMDbApiClient
     /// <returns>Matching companies, or an empty list if the key is missing/invalid or the request failed.</returns>
     Task<IReadOnlyList<TMDbSearchResult>> SearchCompanyAsync(string query, CancellationToken cancellationToken);
 
+    /// <summary>Searches TMDb movies by title, among those released in a year (any release date of that year).</summary>
+    /// <param name="title">The title, in any language.</param>
+    /// <param name="year">The year.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The first page of results, possibly empty; null if the key is missing/invalid or the request failed.</returns>
+    Task<IReadOnlyList<TMDbTitleSearchResult>?> SearchMovieAsync(string title, int year, CancellationToken cancellationToken);
+
+    /// <summary>Searches TMDb shows by name, among those aired in a year (first air date or any episode).</summary>
+    /// <param name="title">The name, in any language.</param>
+    /// <param name="year">The year.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The first page of results, possibly empty; null if the key is missing/invalid or the request failed.</returns>
+    Task<IReadOnlyList<TMDbTitleSearchResult>?> SearchShowAsync(string title, int year, CancellationToken cancellationToken);
+
+    /// <summary>Reads the alternative titles of a movie or a show: the names it has in other countries.</summary>
+    /// <param name="show">True for a show, false for a movie.</param>
+    /// <param name="id">The TMDb id.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The titles, possibly none; null if the key is missing/invalid or the request failed.</returns>
+    Task<IReadOnlyList<string>?> GetAlternativeTitlesAsync(bool show, int id, CancellationToken cancellationToken);
+
     /// <summary>Fetches movies matching a Discover widget instance's configured filter.</summary>
     /// <param name="filter">The filter parameters.</param>
     /// <param name="cancellationToken">Cancellation token.</param>

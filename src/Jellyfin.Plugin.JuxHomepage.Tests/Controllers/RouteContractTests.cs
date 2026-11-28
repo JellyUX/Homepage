@@ -19,6 +19,7 @@ public sealed class RouteContractTests
         "GET | JuxHomepage/Admin/Warnings | coexistenceWarnings:FromServices,lists:FromServices | RequiresElevation | ActionResult<IReadOnlyList<String>> | 200",
         "GET | JuxHomepage/Collections/IncludedIn/{itemId} | itemId:FromRoute | authenticated | Task<ActionResult<IReadOnlyList<CollectionRef>>> | 200",
         "GET | JuxHomepage/Lists |  | RequiresElevation | ActionResult<IReadOnlyList<ImportedListSummary>> | 200",
+        "GET | JuxHomepage/Lists/{id}/Report | id:FromRoute | RequiresElevation | ActionResult<ListReport> | 200,404",
         "GET | JuxHomepage/Localizations | lang:FromQuery | anonymous | ActionResult<IReadOnlyDictionary<String,String>> | 200",
         "GET | JuxHomepage/MovieHistory/Items | userId:FromQuery,sortBy:FromQuery,sortOrder:FromQuery,searchTerm:FromQuery,startIndex:FromQuery,limit:FromQuery | authenticated | Task<ActionResult<WidgetResult>> | 200,403",
         "GET | JuxHomepage/PatchStatus | patchStatus:FromServices | authenticated | ActionResult<PatchStatusView> | 200",
@@ -41,9 +42,11 @@ public sealed class RouteContractTests
         "GET | JuxHomepage/{fileName} | fileName:FromRoute | anonymous | IActionResult | 200,404",
         "POST | JuxHomepage/Admin/RestoreConfiguration | backup:FromServices | RequiresElevation | ActionResult | 204,400,404",
         "POST | JuxHomepage/Lists | name:FromQuery | RequiresElevation | Task<ActionResult<ImportedListSummary>> | 201,400,413,500",
+        "POST | JuxHomepage/Lists/{id}/Match | id:FromRoute | RequiresElevation | IActionResult | 202,404,409",
         "POST | JuxHomepage/Preview | row:FromBody,resolver:FromServices,userId:FromQuery,lang:FromQuery | RequiresElevation | Task<ActionResult<WidgetPreview>> | 200,403,404,500",
         "POST | JuxHomepage/TMDb/Refresh |  | RequiresElevation | IActionResult | 202,409",
         "POST | JuxHomepage/UserSettings | userId:FromQuery,update:FromBody | authenticated | Task<ActionResult> | 204,403,500",
+        "PUT | JuxHomepage/Lists/{id}/Corrections | id:FromRoute,correction:FromBody | RequiresElevation | ActionResult | 204,400,404,409,500",
         "PUT | JuxHomepage/Lists/{id}/Source | id:FromRoute | RequiresElevation | Task<ActionResult<ImportedListSummary>> | 200,400,404,413,500",
     ];
 
@@ -57,7 +60,7 @@ public sealed class RouteContractTests
     public void Routes_AreAllDiscovered()
     {
         // Guards against the reflection probe above silently describing nothing.
-        Assert.Equal(30, DescribeActions().Count);
+        Assert.Equal(33, DescribeActions().Count);
     }
 
     private static List<string> DescribeActions() =>

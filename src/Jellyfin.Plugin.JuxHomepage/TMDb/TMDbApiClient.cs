@@ -143,6 +143,22 @@ public sealed partial class TMDbApiClient : ITMDbApiClient
         SearchAsync("search/company", query, cancellationToken);
 
     /// <inheritdoc/>
+    public Task<IReadOnlyList<TMDbTitleSearchResult>?> SearchMovieAsync(string title, int year, CancellationToken cancellationToken) =>
+        SearchTitlesAsync("search/movie", title, year, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<IReadOnlyList<TMDbTitleSearchResult>?> SearchShowAsync(string title, int year, CancellationToken cancellationToken) =>
+        SearchTitlesAsync("search/tv", title, year, cancellationToken);
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<string>?> GetAlternativeTitlesAsync(bool show, int id, CancellationToken cancellationToken)
+    {
+        var path = $"{(show ? "tv" : "movie")}/{id.ToString(CultureInfo.InvariantCulture)}/alternative_titles";
+        var result = await GetAsync<TMDbAlternativeTitles>(path, cancellationToken).ConfigureAwait(false);
+        return result is null ? null : [.. (result.MovieTitles ?? result.ShowTitles ?? []).Select(t => t.Title).Where(t => !string.IsNullOrEmpty(t)).Select(t => t!)];
+    }
+
+    /// <inheritdoc/>
     public Task<IReadOnlyList<TMDbMovie>> DiscoverMoviesAsync(TMDbDiscoverFilter filter, CancellationToken cancellationToken) =>
         GetPagedAsync<TMDbMovie>(BuildDiscoverMoviePath(filter), filter.Pages, cancellationToken);
 
@@ -154,6 +170,18 @@ public sealed partial class TMDbApiClient : ITMDbApiClient
         var path = $"{endpoint}?query={Uri.EscapeDataString(query)}";
         var result = await GetAsync<TMDbTrending<TMDbSearchResult>>(path, cancellationToken).ConfigureAwait(false);
         return result?.Results ?? [];
+    }
+
+    // Null tells a request that failed from a search that found nothing: the caller asks again later only for the first.
+    private async Task<IReadOnlyList<TMDbTitleSearchResult>?> SearchTitlesAsync(
+        string endpoint,
+        string title,
+        int year,
+        CancellationToken cancellationToken)
+    {
+        var path = $"{endpoint}?query={Uri.EscapeDataString(title)}&year={year.ToString(CultureInfo.InvariantCulture)}";
+        var result = await GetAsync<TMDbTrending<TMDbTitleSearchResult>>(path, cancellationToken).ConfigureAwait(false);
+        return result?.Results;
     }
 
     private static string BuildDiscoverMoviePath(TMDbDiscoverFilter filter)

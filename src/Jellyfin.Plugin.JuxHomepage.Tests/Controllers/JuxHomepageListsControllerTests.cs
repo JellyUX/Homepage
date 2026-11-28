@@ -1,9 +1,13 @@
 using System.Text;
 using Jellyfin.Plugin.JuxHomepage.Controllers;
 using Jellyfin.Plugin.JuxHomepage.Lists;
+using Jellyfin.Plugin.JuxHomepage.TMDb;
+using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using Xunit;
 
 namespace Jellyfin.Plugin.JuxHomepage.Tests.Controllers;
@@ -22,14 +26,20 @@ public sealed class JuxHomepageListsControllerTests : IDisposable
     private readonly string _dataFolder = Path.Combine(Path.GetTempPath(), "jux-lists-api-" + Guid.NewGuid());
     private readonly FailingFileSystem _fileSystem = new();
     private readonly ImportedListStore _store;
+    private readonly ListMatchingService _matching;
 
     public JuxHomepageListsControllerTests()
     {
         _store = new ImportedListStore(_dataFolder, _fileSystem, new ManualTimeProvider(), NullLogger<ImportedListStore>.Instance);
+        var library = new Mock<ILibraryManager>();
+        library.Setup(l => l.GetItemList(It.IsAny<InternalItemsQuery>())).Returns([]);
+        _matching = new ListMatchingService(_store, library.Object, Mock.Of<ITMDbApiClient>(), () => null, new ManualTimeProvider(), NullLogger<ListMatchingService>.Instance);
     }
 
     public void Dispose()
     {
+        _matching.WhenIdleForTesting().GetAwaiter().GetResult();
+        _matching.Dispose();
         if (Directory.Exists(_dataFolder))
         {
             Directory.Delete(_dataFolder, recursive: true);
@@ -50,6 +60,7 @@ public sealed class JuxHomepageListsControllerTests : IDisposable
         Assert.Equal(1, summary.EntryCount);
         Assert.False(summary.Damaged);
         Assert.Equal(bytes, _store.ReadSource(summary.Id));
+        await _matching.WhenIdleForTesting();
         var folder = Path.Combine(_dataFolder, "lists", summary.Id.ToString("N"));
         Assert.All(
             Directory.GetFiles(folder).Where(path => Path.GetFileName(path) != ImportedListStore.SourceFileName),
@@ -144,23 +155,54 @@ public sealed class JuxHomepageListsControllerTests : IDisposable
     {
         var created = await Controller(Encoding.UTF8.GetBytes(LetterboxdList)).UploadList(null, CancellationToken.None);
         var id = ((ImportedListSummary)((ObjectResult)created.Result!).Value!).Id;
+        await _matching.WhenIdleForTesting();
         File.WriteAllText(Path.Combine(_dataFolder, "lists", id.ToString("N"), ImportedListStore.ListFileName), "{");
 
         var listed = Assert.Single(Lists());
 
         Assert.Equal(id, listed.Id);
         Assert.True(listed.Damaged);
+        Assert.Equal(new ImportedListError("Damaged"), Assert.IsType<ConflictObjectResult>(new JuxHomepageListsController(_store, _matching).MatchList(id)).Value);
         Assert.True(_store.HasDamagedFile());
+    }
+
+    [Fact]
+    public async Task ReportMatchAndCorrections_AnswerTheStateOfTheList_AndRefuseWithTheReason()
+    {
+        var created = await Controller(Encoding.UTF8.GetBytes(LetterboxdList)).UploadList(null, CancellationToken.None);
+        var id = ((ImportedListSummary)((ObjectResult)created.Result!).Value!).Id;
+        await _matching.WhenIdleForTesting();
+        var controller = new JuxHomepageListsController(_store, _matching);
+
+        var report = Assert.IsType<ListReport>(Assert.IsType<OkObjectResult>(controller.GetListReport(id).Result).Value);
+        var unknownEntry = controller.SetListCorrection(id, new ListCorrectionRequest { Key = "u:https://boxd.it/1oso", NoMatch = true });
+        var saved = controller.SetListCorrection(id, new ListCorrectionRequest { Key = report.NotFound[0].Key, NoMatch = true });
+        var matching = controller.MatchList(id);
+        await _matching.WhenIdleForTesting();
+
+        Assert.Equal((ListMatchingState.Done, 1, 0), (report.State, report.Total, report.Found));
+        Assert.Equal("u:https://boxd.it/1osO", report.NotFound[0].Key);
+        Assert.Equal(new ImportedListError("UnknownEntry"), Assert.IsType<BadRequestObjectResult>(unknownEntry).Value);
+        Assert.IsType<NoContentResult>(saved);
+        Assert.IsType<AcceptedResult>(matching);
+        Assert.IsType<NotFoundResult>(controller.GetListReport(Guid.NewGuid()).Result);
+        Assert.IsType<NotFoundResult>(controller.MatchList(Guid.NewGuid()));
+        Assert.IsType<NotFoundResult>(controller.SetListCorrection(Guid.NewGuid(), new ListCorrectionRequest { Key = "k", NoMatch = true }));
+
+        File.WriteAllText(Path.Combine(_dataFolder, "lists", id.ToString("N"), ImportedListStore.CorrectionsFileName), "{");
+        File.WriteAllText(Path.Combine(_dataFolder, "lists", id.ToString("N"), ImportedListStore.CorrectionsFileName + ImportedListStore.BackupSuffix), "{");
+        var damaged = controller.SetListCorrection(id, new ListCorrectionRequest { Key = report.NotFound[0].Key });
+        Assert.Equal(new ImportedListError("Damaged"), Assert.IsType<ConflictObjectResult>(damaged).Value);
     }
 
     private IReadOnlyList<ImportedListSummary> Lists() =>
         Assert.IsAssignableFrom<IReadOnlyList<ImportedListSummary>>(
-            Assert.IsType<OkObjectResult>(new JuxHomepageListsController(_store).GetLists().Result).Value);
+            Assert.IsType<OkObjectResult>(new JuxHomepageListsController(_store, _matching).GetLists().Result).Value);
 
     private JuxHomepageListsController Controller(byte[] body)
     {
         var context = new DefaultHttpContext();
         context.Request.Body = new MemoryStream(body);
-        return new JuxHomepageListsController(_store) { ControllerContext = new ControllerContext { HttpContext = context } };
+        return new JuxHomepageListsController(_store, _matching) { ControllerContext = new ControllerContext { HttpContext = context } };
     }
 }
