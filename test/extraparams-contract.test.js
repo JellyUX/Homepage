@@ -33,7 +33,8 @@ const SAMPLE = {
     tag: 'halloween',
     itemTypes: 'Movie',
     excludeWatched: 'false',
-    scope: 'movies'
+    scope: 'movies',
+    order: 'sort'
 };
 
 const CATEGORY = { native: 0, admin: 1, local: 1, personalized: 2, connected: 3 };

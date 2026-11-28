@@ -189,6 +189,7 @@ public class JuxHomepageAdminController : ControllerBase
             WidgetType = widget.WidgetType,
             MinItems = descriptor.MinItems,
             ViewMode = descriptor.ViewMode,
+            Featured = widget.DefaultFeatured,
             ExtraParams = [.. widget.DefaultExtraParams.Select(p => new WidgetExtraParam { Key = p.Key, Value = p.Value })]
         };
         return descriptor;

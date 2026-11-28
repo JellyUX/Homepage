@@ -122,7 +122,9 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             sp.GetRequiredService<IFileSystem>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<ImportedListStore>>()));
+        serviceCollection.AddSingleton<ListCollectionService>();
         serviceCollection.AddSingleton<ListMatchingService>();
+        serviceCollection.AddHostedService<ListResyncListener>();
         // WidgetService takes the scoring service as its personalization state, passed here rather than
         // registered a second time as IPersonalizationState, so one owner disposes it once. Its other
         // collaborators are resolved from the container.
@@ -182,6 +184,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             RegisterWidget<DiscoverMoviesWidget>(registry, serviceProvider, logger);
             RegisterWidget<RewardsWidget>(registry, serviceProvider, logger);
             RegisterWidget<SeasonalWidget>(registry, serviceProvider, logger);
+            RegisterWidget<ImportedListWidget>(registry, serviceProvider, logger);
 
             return registry;
         });

@@ -26,6 +26,9 @@ public static class SectionSources
     /// <summary>The award lists of <c>RewardsCacheService</c>.</summary>
     public const string Rewards = "Rewards";
 
+    /// <summary>The collections the plugin keeps for the imported lists.</summary>
+    public const string Lists = "Lists";
+
     /// <summary>The library sources most sections read: movies and series.</summary>
     public static readonly IReadOnlyList<string> MoviesAndSeries = [Movies, Series];
 

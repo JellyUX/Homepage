@@ -9,11 +9,12 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.JuxHomepage.Lists;
 
 /// <summary>
-/// Matches the imported lists to the library in the background, one list at a time: the entries are read
+/// Matches the imported lists to the library in the background, a list never twice at once: the entries are read
 /// again from the source file, matched without leaving the server (<see cref="ListMatcher"/>), then the
 /// entries left without a match are searched on TMDb by title and year, movie first, then show, when a TMDb
 /// key is configured. A search that got an answer is remembered (for good when it found an id, seven days
-/// when it found none); one that failed is asked again by the next matching.
+/// when it found none); one that failed is asked again by the next matching. A matching that ends brings
+/// the collection of the list in line (<see cref="ListCollectionService"/>).
 /// </summary>
 public sealed class ListMatchingService : IDisposable
 {
@@ -41,7 +42,9 @@ public sealed class ListMatchingService : IDisposable
     private readonly Func<PluginConfiguration?> _getConfiguration;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<ListMatchingService> _logger;
-    private readonly SemaphoreSlim _oneListAtATime = new(1, 1);
+    private readonly ListCollectionService? _collections;
+    private readonly SemaphoreSlim _searchThrottle = new(MaxParallelSearches, MaxParallelSearches);
+    private readonly Lock _searchCacheGate = new();
     private readonly CancellationTokenSource _stopping = new();
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, bool> _runs = [];
@@ -55,14 +58,17 @@ public sealed class ListMatchingService : IDisposable
     /// <param name="getConfiguration">Accessor of the current plugin configuration.</param>
     /// <param name="timeProvider">Clock of the matching dates and of the remembered searches.</param>
     /// <param name="logger">Logger.</param>
+    /// <param name="collections">The collections of the lists, brought in line after each matching; none when null (tests).</param>
     public ListMatchingService(
         ImportedListStore store,
         ILibraryManager libraryManager,
         ITMDbApiClient tmdb,
         Func<PluginConfiguration?> getConfiguration,
         TimeProvider timeProvider,
-        ILogger<ListMatchingService> logger)
+        ILogger<ListMatchingService> logger,
+        ListCollectionService? collections = null)
     {
+        _collections = collections;
         _store = store;
         _libraryManager = libraryManager;
         _tmdb = tmdb;
@@ -76,7 +82,34 @@ public sealed class ListMatchingService : IDisposable
     /// after its current run, so a change made meanwhile is never left out.
     /// </summary>
     /// <param name="id">The list.</param>
-    public void Queue(Guid id)
+    public void Queue(Guid id) => Queue(id, null);
+
+    /// <summary>
+    /// Matches every list in the background after a change of the library, which is read once for all of
+    /// them.
+    /// </summary>
+    public void QueueAll() => QueueSharing(_store.ReadAll().Select(entry => entry.Id));
+
+    /// <summary>
+    /// Matches the lists whose matching is missing or was computed from another file: a server stopped
+    /// during a matching leaves such a list.
+    /// </summary>
+    public void QueuePending() =>
+        QueueSharing(_store.ReadAll()
+            .Where(entry => entry.Read.Value is { } list
+                && _store.ReadDerived<ListMatches>(entry.Id, MatchesFileName)?.SourceSha256 != list.SourceSha256)
+            .Select(entry => entry.Id));
+
+    private void QueueSharing(IEnumerable<Guid> ids)
+    {
+        var index = new Lazy<ListLibraryIndex>(() => ListLibraryIndex.Build(_libraryManager));
+        foreach (var id in ids)
+        {
+            Queue(id, index);
+        }
+    }
+
+    private void Queue(Guid id, Lazy<ListLibraryIndex>? sharedIndex)
     {
         lock (_gate)
         {
@@ -92,7 +125,7 @@ public sealed class ListMatchingService : IDisposable
             }
 
             _runs[id] = false;
-            var run = Task.Run(() => RunAsync(id));
+            var run = Task.Run(() => RunAsync(id, sharedIndex));
             _background = Task.WhenAll(_background, run);
         }
     }
@@ -221,7 +254,7 @@ public sealed class ListMatchingService : IDisposable
 
         _stopping.Cancel();
         _stopping.Dispose();
-        _oneListAtATime.Dispose();
+        _searchThrottle.Dispose();
     }
 
     /// <summary>Completes when no matching is queued or running.</summary>
@@ -286,21 +319,21 @@ public sealed class ListMatchingService : IDisposable
         return others is null ? (false, null) : (true, others.Any(IsWanted) ? picked.Id : null);
     }
 
-    private async Task RunAsync(Guid id)
+    // A list has one run at a time (Queue), so two lists are matched side by side; they share the TMDb
+    // throttle and the remembered searches. The library read shared by a batch serves the first pass only:
+    // a list queued again meanwhile reads the library anew.
+    private async Task RunAsync(Guid id, Lazy<ListLibraryIndex>? sharedIndex)
     {
         var again = true;
         while (again)
         {
             try
             {
-                await _oneListAtATime.WaitAsync(_stopping.Token).ConfigureAwait(false);
-                try
+                await MatchAsync(id, sharedIndex?.Value, _stopping.Token).ConfigureAwait(false);
+                sharedIndex = null;
+                if (_collections is not null)
                 {
-                    await MatchAsync(id, _stopping.Token).ConfigureAwait(false);
-                }
-                finally
-                {
-                    _oneListAtATime.Release();
+                    await _collections.SyncAsync(id, _stopping.Token).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException)
@@ -346,7 +379,7 @@ public sealed class ListMatchingService : IDisposable
         return read?.Document;
     }
 
-    private async Task MatchAsync(Guid id, CancellationToken cancellationToken)
+    private async Task MatchAsync(Guid id, ListLibraryIndex? sharedIndex, CancellationToken cancellationToken)
     {
         // The matches carry the hash of the bytes they were computed from: a report is "done" only when that
         // hash is the one the description of the list gives.
@@ -358,7 +391,7 @@ public sealed class ListMatchingService : IDisposable
 
         var corrections = _store.ReadCorrections(id);
         var started = _timeProvider.GetTimestamp();
-        var index = ListLibraryIndex.Build(_libraryManager);
+        var index = sharedIndex ?? ListLibraryIndex.Build(_libraryManager);
         var indexTime = _timeProvider.GetElapsedTime(started);
         var entries = document.Entries
             .Select(entry => ListMatcher.MatchLocal(entry, index, corrections.Value ?? new Dictionary<string, ListCorrection>()))
@@ -433,11 +466,20 @@ public sealed class ListMatchingService : IDisposable
                 foreach (var (key, answer) in remembered)
                 {
                     answers[key] = answer;
-                    cache[key] = answer;
                 }
 
-                var kept = cache.Where(pair => pair.Value is not null).OrderByDescending(pair => pair.Value.SearchedAtUtc).Take(MaxRememberedSearches);
-                _store.WriteDerived(null, SearchCacheFileName, kept.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal));
+                // Another list may have remembered searches meanwhile: the file is read again and both are kept.
+                lock (_searchCacheGate)
+                {
+                    var stored = _store.ReadDerived<Dictionary<string, RememberedSearch>>(null, SearchCacheFileName) ?? [];
+                    foreach (var (key, answer) in remembered)
+                    {
+                        stored[key] = answer;
+                    }
+
+                    var kept = stored.Where(pair => pair.Value is not null).OrderByDescending(pair => pair.Value.SearchedAtUtc).Take(MaxRememberedSearches);
+                    _store.WriteDerived(null, SearchCacheFileName, kept.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal));
+                }
             }
         }
 
@@ -479,7 +521,7 @@ public sealed class ListMatchingService : IDisposable
         CancellationToken cancellationToken)
     {
         var failed = 0;
-        using var throttle = new SemaphoreSlim(MaxParallelSearches, MaxParallelSearches);
+        var throttle = _searchThrottle;
         var searches = keys.Select(async key =>
         {
             var entry = unmatched[key].First();
@@ -514,7 +556,7 @@ public sealed class ListMatchingService : IDisposable
         }
         finally
         {
-            // Every search has ended before the throttle is disposed, even when one of them threw.
+            // Every search has ended before the answers are read, even when one of them threw.
             await Task.WhenAll(searches.Select(search => search.ContinueWith(_ => { }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default))).ConfigureAwait(false);
         }
 

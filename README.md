@@ -110,7 +110,7 @@ JellyUX Homepage is built to coexist cleanly with other popular Jellyfin customi
 
 ## Widgets
 
-29 widgets across 4 categories, each independently enabled, reordered, and configured from the admin panel.
+30 widgets across 4 categories, each independently enabled, reordered, and configured from the admin panel.
 
 | Widget | Category | Description |
 |---|---|---|
@@ -143,6 +143,7 @@ JellyUX Homepage is built to coexist cleanly with other popular Jellyfin customi
 | Now Playing | Connected (TMDb) | Movies currently in theaters, per TMDb |
 | Discover Movies | Connected (TMDb) | Movie discovery filtered by admin-configured criteria |
 | Rewards | Connected (Wikidata) | Library films that won an admin-configured award (ceremony/category/year) |
+| Imported List | Connected (file) | The library titles of a list file sent by the admin (Letterboxd export or CSV), in the order of the list |
 
 ---
 

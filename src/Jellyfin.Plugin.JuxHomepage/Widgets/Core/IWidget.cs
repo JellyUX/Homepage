@@ -38,6 +38,9 @@ public interface IWidget
     /// </summary>
     IReadOnlyList<WidgetExtraParam> DefaultExtraParams { get; }
 
+    /// <summary>Gets a value indicating whether a row the admin page adds for this widget starts as a banner.</summary>
+    bool DefaultFeatured => false;
+
     /// <summary>
     /// Resolves this widget's single instance for a given user and configuration row.
     /// Single-instance widgets (Native/Admin/Connected) return <c>this</c> unconditionally.

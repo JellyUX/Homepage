@@ -15,6 +15,7 @@ public sealed class RouteContractTests
 {
     private static readonly string[] ExpectedContract =
     [
+        "DELETE | JuxHomepage/Lists/{id} | id:FromRoute,deleteCollection:FromQuery,collections:FromServices | RequiresElevation | Task<IActionResult> | 204,404,409,500",
         "GET | JuxHomepage/Admin/Catalog |  | RequiresElevation | ActionResult<WidgetCatalog> | 200",
         "GET | JuxHomepage/Admin/Warnings | coexistenceWarnings:FromServices,lists:FromServices | RequiresElevation | ActionResult<IReadOnlyList<String>> | 200",
         "GET | JuxHomepage/Collections/IncludedIn/{itemId} | itemId:FromRoute | authenticated | Task<ActionResult<IReadOnlyList<CollectionRef>>> | 200",
@@ -60,7 +61,7 @@ public sealed class RouteContractTests
     public void Routes_AreAllDiscovered()
     {
         // Guards against the reflection probe above silently describing nothing.
-        Assert.Equal(33, DescribeActions().Count);
+        Assert.Equal(34, DescribeActions().Count);
     }
 
     private static List<string> DescribeActions() =>

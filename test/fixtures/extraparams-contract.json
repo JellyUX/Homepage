@@ -9,6 +9,7 @@
     "jux.admin.year": ["value"],
     "jux.connected.airing-today": [],
     "jux.connected.discover-movies": ["value", "genreIds", "personIds", "keywordIds", "companyIds", "sortBy", "year", "minRating", "minVotes", "pages"],
+    "jux.connected.importedlist": ["value", "order"],
     "jux.connected.now-playing-movies": [],
     "jux.connected.rewards": ["value", "ceremonyQid", "categoryQid", "year"],
     "jux.connected.seasonal": ["value", "nameKey", "startDate", "endDate", "theme", "genre", "tag"],

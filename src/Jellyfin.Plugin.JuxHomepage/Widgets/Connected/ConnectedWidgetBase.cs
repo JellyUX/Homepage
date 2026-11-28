@@ -110,7 +110,7 @@ public abstract class ConnectedWidgetBase<T> : IWidget
     public IWidget? Resolve(Guid userId, WidgetInstanceConfig config, int rank) => this;
 
     /// <inheritdoc/>
-    public Task<WidgetResult> GetItemsAsync(WidgetPayload payload, CancellationToken cancellationToken)
+    public virtual Task<WidgetResult> GetItemsAsync(WidgetPayload payload, CancellationToken cancellationToken)
     {
         User? user = UserManager.GetUserById(payload.UserId);
         if (user is null)

@@ -94,6 +94,47 @@ public class JuxHomepageListsController : ControllerBase
         };
     }
 
+    /// <summary>
+    /// Deletes a list. Its collection is deleted from Jellyfin when asked, the container only: the movies
+    /// and series it holds stay in the library. Otherwise the collection stays in Jellyfin as any other
+    /// one. The files of the list are kept for a while, so a configuration restored meanwhile finds its list.
+    /// </summary>
+    /// <param name="id">The list.</param>
+    /// <param name="deleteCollection">Whether the collection of the list is deleted too.</param>
+    /// <param name="collections">The collections of the lists.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>204 once deleted; 404 for an unknown list; 409 when the collection was not one this route may delete; 500 when the deletion could not be stored.</returns>
+    [HttpDelete("Lists/{id}")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> DeleteList(
+        [FromRoute] Guid id,
+        [FromQuery] bool deleteCollection,
+        [FromServices] ListCollectionService collections,
+        CancellationToken cancellationToken)
+    {
+        if (_store.Read(id).Status == StoredReadStatus.Missing || _store.IsDeleted(id))
+        {
+            return NotFound();
+        }
+
+        if (!deleteCollection)
+        {
+            collections.Detach(id);
+        }
+        else if (await collections.DeleteCollectionAsync(id, cancellationToken).ConfigureAwait(false) == ListCollectionRemoval.Refused)
+        {
+            return Conflict(new ImportedListError(nameof(ListCollectionRemoval.Refused)));
+        }
+
+        return _store.MarkDeleted(id)
+            ? NoContent()
+            : StatusCode(StatusCodes.Status500InternalServerError, new ImportedListError("NotStored"));
+    }
+
     /// <summary>Returns the imported lists, damaged ones included.</summary>
     /// <returns>One summary per list.</returns>
     [HttpGet("Lists")]

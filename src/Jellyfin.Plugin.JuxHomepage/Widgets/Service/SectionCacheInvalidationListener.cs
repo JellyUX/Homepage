@@ -24,7 +24,7 @@ namespace Jellyfin.Plugin.JuxHomepage.Widgets;
 public sealed class SectionCacheInvalidationListener : IHostedService, IDisposable
 {
     /// <summary>The key of Jellyfin's library scan task (<c>RefreshMediaLibraryTask</c>).</summary>
-    internal const string LibraryScanTaskKey = "RefreshLibrary";
+    internal const string LibraryScanTaskKey = LibraryChangeBatcher.LibraryScanTaskKey;
 
     private readonly IUserDataManager _userDataManager;
     private readonly ILibraryManager _libraryManager;
@@ -80,8 +80,8 @@ public sealed class SectionCacheInvalidationListener : IHostedService, IDisposab
         _userDataManager.UserDataSaved += OnUserDataSaved;
         _libraryManager.ItemAdded += OnLibraryChanged;
         _libraryManager.ItemRemoved += OnLibraryItemRemoved;
-        _taskManager.TaskExecuting += OnTaskExecuting;
-        _taskManager.TaskCompleted += OnTaskCompleted;
+        _taskManager.TaskExecuting += _libraryChanges.OnTaskExecuting;
+        _taskManager.TaskCompleted += _libraryChanges.OnTaskCompleted;
         _scoring.SnapshotStored += OnSnapshotStored;
         return Task.CompletedTask;
     }
@@ -92,8 +92,8 @@ public sealed class SectionCacheInvalidationListener : IHostedService, IDisposab
         _userDataManager.UserDataSaved -= OnUserDataSaved;
         _libraryManager.ItemAdded -= OnLibraryChanged;
         _libraryManager.ItemRemoved -= OnLibraryItemRemoved;
-        _taskManager.TaskExecuting -= OnTaskExecuting;
-        _taskManager.TaskCompleted -= OnTaskCompleted;
+        _taskManager.TaskExecuting -= _libraryChanges.OnTaskExecuting;
+        _taskManager.TaskCompleted -= _libraryChanges.OnTaskCompleted;
         _scoring.SnapshotStored -= OnSnapshotStored;
         return Task.CompletedTask;
     }
@@ -150,24 +150,6 @@ public sealed class SectionCacheInvalidationListener : IHostedService, IDisposab
             foreach (var source in SectionSources.OfRemovedItemKind(e.Item.GetBaseItemKind()))
             {
                 _libraryChanges.Changed(source);
-            }
-        });
-
-    private void OnTaskExecuting(object? sender, GenericEventArgs<IScheduledTaskWorker> e) =>
-        EventHandlerGuard.Run(_logger, nameof(OnTaskExecuting), () =>
-        {
-            if (e.Argument.ScheduledTask.Key == LibraryScanTaskKey)
-            {
-                _libraryChanges.ScanStarted();
-            }
-        });
-
-    private void OnTaskCompleted(object? sender, TaskCompletionEventArgs e) =>
-        EventHandlerGuard.Run(_logger, nameof(OnTaskCompleted), () =>
-        {
-            if (e.Task.ScheduledTask.Key == LibraryScanTaskKey)
-            {
-                _libraryChanges.ScanEnded();
             }
         });
 }

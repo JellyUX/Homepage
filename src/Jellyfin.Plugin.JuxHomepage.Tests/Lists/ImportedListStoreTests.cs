@@ -193,6 +193,58 @@ public sealed class ImportedListStoreTests : IDisposable
         Assert.Equal(ListWriteOutcome.Failed, Write(list.Id, Corrections()));
     }
 
+    [Fact]
+    public void Update_ChangesTheDescription_WhichANewFileOfTheListKeeps()
+    {
+        var list = _store.Create("Winners", Source, Document())!;
+        var collection = Guid.NewGuid();
+
+        var outcome = _store.Update(list.Id, stored => stored.CollectionId = collection);
+        var (_, replaced) = _store.ReplaceSource(list.Id, Encoding.UTF8.GetBytes("Title,Year\r\nSunrise,1927\r\n"), Document(entries: 1));
+
+        Assert.Equal(ListWriteOutcome.Written, outcome);
+        Assert.Equal(collection, replaced!.CollectionId);
+        Assert.Equal(collection, _store.Read(list.Id).Value!.CollectionId);
+        Assert.Equal(ListWriteOutcome.Missing, _store.Update(Guid.NewGuid(), _ => { }));
+        _fileSystem.FailWrites = true;
+        Assert.Equal(ListWriteOutcome.Failed, _store.Update(list.Id, stored => stored.CollectionId = null));
+    }
+
+    [Fact]
+    public void Update_OfAListWhoseDescriptionAndCopyAreDamaged_WritesNothingOverThem()
+    {
+        var list = _store.Create("Winners", Source, Document())!;
+        File.WriteAllText(PathOf(list.Id, ImportedListStore.ListFileName), "{");
+
+        Assert.Equal(ListWriteOutcome.Damaged, _store.Update(list.Id, stored => stored.Name = "Other"));
+        Assert.Equal("{", File.ReadAllText(PathOf(list.Id, ImportedListStore.ListFileName)));
+    }
+
+    [Fact]
+    public void HasDamagedFile_ReadsTheListsFromTheDiskAtMostOnceAMinute_UnlessTheStoreSawAChange()
+    {
+        var list = _store.Create("Winners", Source, Document())!;
+        Assert.False(_store.HasDamagedFile());
+        var readsAfterTheFirstLook = _fileSystem.Reads;
+
+        Assert.False(_store.HasDamagedFile());
+        Assert.False(_store.HasDamagedFile());
+        Assert.Equal(readsAfterTheFirstLook, _fileSystem.Reads);
+
+        // Damage the store has not seen is found by the next look at the disk.
+        File.WriteAllText(PathOf(list.Id, ImportedListStore.ListFileName), "{");
+        File.Delete(PathOf(list.Id, ImportedListStore.ListFileName) + ImportedListStore.BackupSuffix);
+        Assert.False(_store.HasDamagedFile());
+        _clock.Advance(ImportedListStore.DamageCheckLifetime);
+        Assert.True(_store.HasDamagedFile());
+
+        // A write of the store is seen at once.
+        var other = _store.Create("Others", Source, Document())!;
+        File.WriteAllText(PathOf(list.Id, ImportedListStore.ListFileName), File.ReadAllText(PathOf(other.Id, ImportedListStore.ListFileName)).Replace(other.Id.ToString(), list.Id.ToString()));
+        Assert.Equal(ListWriteOutcome.Written, _store.Update(list.Id, stored => stored.Name = "Winners"));
+        Assert.False(_store.HasDamagedFile());
+    }
+
     private static ImportedListDocument Document(int entries = 2) =>
         new(
             ImportedListFormat.GenericCsv,

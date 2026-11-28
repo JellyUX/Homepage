@@ -1,3 +1,5 @@
+using Jellyfin.Data.Events;
+using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.JuxHomepage.Widgets;
@@ -12,6 +14,9 @@ namespace Jellyfin.Plugin.JuxHomepage.Widgets;
 /// </summary>
 public sealed class LibraryChangeBatcher : IDisposable
 {
+    /// <summary>The key of Jellyfin's library scan task (<c>RefreshMediaLibraryTask</c>).</summary>
+    internal const string LibraryScanTaskKey = "RefreshLibrary";
+
     /// <summary>How long the library stays quiet before the collected sources are cleared, outside a scan.</summary>
     public static readonly TimeSpan QuietDelay = TimeSpan.FromSeconds(10);
 
@@ -107,6 +112,30 @@ public sealed class LibraryChangeBatcher : IDisposable
 
         Flush();
     }
+
+    /// <summary>Handles <c>ITaskManager.TaskExecuting</c>: a library scan that starts holds the changes.</summary>
+    /// <param name="sender">The task manager.</param>
+    /// <param name="e">The task that starts.</param>
+    public void OnTaskExecuting(object? sender, GenericEventArgs<IScheduledTaskWorker> e) =>
+        EventHandlerGuard.Run(_logger, nameof(OnTaskExecuting), () =>
+        {
+            if (e.Argument.ScheduledTask.Key == LibraryScanTaskKey)
+            {
+                ScanStarted();
+            }
+        });
+
+    /// <summary>Handles <c>ITaskManager.TaskCompleted</c>: a library scan that ends releases the changes.</summary>
+    /// <param name="sender">The task manager.</param>
+    /// <param name="e">The task that ended.</param>
+    public void OnTaskCompleted(object? sender, TaskCompletionEventArgs e) =>
+        EventHandlerGuard.Run(_logger, nameof(OnTaskCompleted), () =>
+        {
+            if (e.Task.ScheduledTask.Key == LibraryScanTaskKey)
+            {
+                ScanEnded();
+            }
+        });
 
     /// <inheritdoc/>
     public void Dispose() => _quietTimer.Dispose();

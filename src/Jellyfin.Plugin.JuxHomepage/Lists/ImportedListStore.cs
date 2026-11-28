@@ -72,6 +72,12 @@ public sealed class StoredList
 
     /// <summary>Gets or sets the SHA-256 of the source file, in lower-case hexadecimal.</summary>
     public string SourceSha256 { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Jellyfin collection the plugin made for the list, or null: none yet, or the
+    /// administrator chose to keep it when the list was deleted.
+    /// </summary>
+    public Guid? CollectionId { get; set; }
 }
 
 /// <summary>A match an administrator fixed for one entry of a list.</summary>
@@ -109,6 +115,15 @@ public sealed class ImportedListStore
     /// <summary>The corrections of a list.</summary>
     internal const string CorrectionsFileName = "corrections.json";
 
+    /// <summary>How long <see cref="HasDamagedFile"/> answers without reading the lists again.</summary>
+    internal static readonly TimeSpan DamageCheckLifetime = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// The file that marks a list as deleted by the administrator; it holds the date. The other files of
+    /// the list stay until they are purged, so the list can still be brought back.
+    /// </summary>
+    internal const string DeletedFileName = "deleted";
+
     /// <summary>The suffix of a backup copy.</summary>
     internal const string BackupSuffix = ".bak";
 
@@ -120,6 +135,8 @@ public sealed class ImportedListStore
     private readonly ILogger<ImportedListStore> _logger;
     private readonly Lock _gate = new();
     private readonly HashSet<string> _reportedDamage = new(StringComparer.OrdinalIgnoreCase);
+    private DateTimeOffset? _damageCheckedAt;
+    private bool _damageFound;
 
     /// <summary>Initializes a new instance of the <see cref="ImportedListStore"/> class.</summary>
     /// <param name="dataFolder">The plugin's folder under <c>DataPath</c>.</param>
@@ -176,9 +193,33 @@ public sealed class ImportedListStore
             // A list whose description is lost keeps its id and its corrections; its name comes from the new file.
             var now = _timeProvider.GetUtcNow().UtcDateTime;
             var list = Describe(id, current.Value?.Name ?? document.Name ?? string.Empty, source, document, current.Value?.ImportedAtUtc ?? now, now);
+            list.CollectionId = current.Value?.CollectionId;
             return SwapSource(id, source) && WriteGuarded(PathOf(id, ListFileName), list, l => IsWhole(l) && l.Id == id)
                 ? (ListWriteOutcome.Written, list)
                 : (ListWriteOutcome.Failed, null);
+        }
+    }
+
+    /// <summary>
+    /// Changes the description of a list: it is read, changed and written under one lock. The file that
+    /// was sent, its hash and its dates are not for this method to change.
+    /// </summary>
+    /// <param name="id">The list.</param>
+    /// <param name="change">The change to apply.</param>
+    /// <returns>How the write ended.</returns>
+    public ListWriteOutcome Update(Guid id, Action<StoredList> change)
+    {
+        lock (_gate)
+        {
+            var path = PathOf(id, ListFileName);
+            var current = ReadGuarded<StoredList>(path, l => IsWhole(l) && l.Id == id);
+            if (current.Value is not { } list)
+            {
+                return current.Status == StoredReadStatus.Missing ? ListWriteOutcome.Missing : ListWriteOutcome.Damaged;
+            }
+
+            change(list);
+            return WriteGuarded(path, list, l => IsWhole(l) && l.Id == id) ? ListWriteOutcome.Written : ListWriteOutcome.Failed;
         }
     }
 
@@ -193,7 +234,45 @@ public sealed class ImportedListStore
         }
     }
 
-    /// <summary>Reads the description of every list, damaged ones included.</summary>
+    /// <summary>
+    /// Marks a list as deleted: it leaves <see cref="ReadAll"/> at once, and its files stay on the disk
+    /// until they are purged. A damaged list can be deleted too.
+    /// </summary>
+    /// <param name="id">The list.</param>
+    /// <returns>False when there is no such list or the disk refused the write.</returns>
+    public bool MarkDeleted(Guid id)
+    {
+        lock (_gate)
+        {
+            _damageCheckedAt = null;
+            return ListIds(includeDeleted: true).Contains(id)
+                && WriteText(PathOf(id, DeletedFileName), _timeProvider.GetUtcNow().UtcDateTime.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+        }
+    }
+
+    /// <summary>Tells whether a list is marked as deleted.</summary>
+    /// <param name="id">The list.</param>
+    /// <returns>True for a list deleted and not yet purged.</returns>
+    public bool IsDeleted(Guid id)
+    {
+        lock (_gate)
+        {
+            return _fileSystem.FileExists(PathOf(id, DeletedFileName));
+        }
+    }
+
+    /// <summary>Brings a deleted list back, while its files are still on the disk.</summary>
+    /// <param name="id">The list.</param>
+    public void Undelete(Guid id)
+    {
+        lock (_gate)
+        {
+            _damageCheckedAt = null;
+            TryDelete(PathOf(id, DeletedFileName));
+        }
+    }
+
+    /// <summary>Reads the description of every list, damaged ones included, deleted ones left out.</summary>
     /// <returns>Each list id with the read of its description, in id order.</returns>
     public IReadOnlyList<(Guid Id, StoredRead<StoredList> Read)> ReadAll()
     {
@@ -270,15 +349,28 @@ public sealed class ImportedListStore
         }
     }
 
-    /// <summary>Tells whether a file that cannot be computed again is damaged, in any list.</summary>
+    /// <summary>
+    /// Tells whether a file that cannot be computed again is damaged, in any list. The admin page asks on
+    /// each visit: the lists are read from the disk at most once per <see cref="DamageCheckLifetime"/>,
+    /// and again as soon as the store writes such a file or finds one damaged.
+    /// </summary>
     /// <returns>True when a description or a corrections file is damaged, even if its backup copy is read instead.</returns>
     public bool HasDamagedFile()
     {
         lock (_gate)
         {
-            return ListIds().Any(id =>
+            var now = _timeProvider.GetUtcNow();
+            if (_damageCheckedAt is { } checkedAt && now - checkedAt < DamageCheckLifetime)
+            {
+                return _damageFound;
+            }
+
+            var found = ListIds().Any(id =>
                 Load<StoredList>(PathOf(id, ListFileName), l => IsWhole(l) && l.Id == id).Status == StoredReadStatus.Damaged
                 || Load<CorrectionsFile>(PathOf(id, CorrectionsFileName), IsWhole).Status == StoredReadStatus.Damaged);
+            _damageFound = found;
+            _damageCheckedAt = now;
+            return found;
         }
     }
 
@@ -333,7 +425,7 @@ public sealed class ImportedListStore
 
     private string PathOf(Guid id, string fileName) => Path.Combine(_root, id.ToString("N"), fileName);
 
-    private List<Guid> ListIds()
+    private List<Guid> ListIds(bool includeDeleted = false)
     {
         try
         {
@@ -347,6 +439,7 @@ public sealed class ImportedListStore
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Select(name => Guid.TryParseExact(name, "N", out var id) ? id : (Guid?)null)
                 .OfType<Guid>()
+                .Where(id => includeDeleted || !_fileSystem.FileExists(PathOf(id, DeletedFileName)))
                 .Order()
                 .ToList();
         }
@@ -409,8 +502,15 @@ public sealed class ImportedListStore
         if (derived)
         {
             _logger.LogWarning(exception, "The imported list file {Path} cannot be read; it will be computed again.", path);
+            return;
         }
-        else if (_reportedDamage.Add(path))
+
+        if (!_damageFound)
+        {
+            _damageCheckedAt = null;
+        }
+
+        if (_reportedDamage.Add(path))
         {
             _logger.LogError(exception, "The imported list file {Path} cannot be read; it is left in place.", path);
         }
@@ -469,6 +569,7 @@ public sealed class ImportedListStore
 
             _fileSystem.Move(temp, path, overwrite: true);
             _reportedDamage.Remove(path);
+            _damageCheckedAt = null;
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
