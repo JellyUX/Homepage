@@ -16,11 +16,11 @@ const COMMIT_TYPES = ['feat', 'fix', 'refactor', 'style', 'docs', 'chore', 'test
 const WEB_DIR = 'src/Jellyfin.Plugin.JuxHomepage/Web/';
 // The Jellyfin lines the plugin is built for (D-01), one today; the first is the default build.
 export const JELLYFIN_LINES = 'ci/jellyfin-lines.json';
-// IUserManager.GetUsers() needs targetAbi 10.11.9.0, called since release 2.4.0: no line may declare less.
-const MIN_ABI = '10.11.9.0';
 // The target framework of the plugin .csproj: Jellyfin 12 runs on .NET 10.
 const PLUGIN_FRAMEWORK = 'net10.0';
-const FIRST_VERSION_REQUIRING_MIN_ABI = '2.4.0.0';
+// The plugin supports Jellyfin 12.0 or newer: no line and no manifest version may declare less, so the
+// catalog offers nothing to an older server.
+const MIN_ABI = '12.0.0.0';
 const BINARY_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.ico', '.webp', '.dll', '.pdb', '.zip', '.mkv', '.woff', '.woff2']);
 export const BASELINE_PATH = 'ci/duplication-baseline.json';
 // Ratcheted budgets (TODO_V5 rule R3): a value may only rise in a commit carrying a "Budget:" trailer.
@@ -346,7 +346,7 @@ export function checkTargetAbi({ buildYaml, manifest, csproj, lines }) {
             errors.push(`Jellyfin line ${line.name} declares ${line.framework}, the .csproj builds ${line.sdk} as ${PLUGIN_FRAMEWORK}.`);
         }
         if (compareVersions(line.targetAbi, MIN_ABI) < 0) {
-            errors.push(`Jellyfin line ${line.name} declares targetAbi ${line.targetAbi}, below the ${MIN_ABI} the plugin needs (IUserManager.GetUsers).`);
+            errors.push(`Jellyfin line ${line.name} declares targetAbi ${line.targetAbi}, below the ${MIN_ABI} the plugin supports.`);
         }
     }
 
@@ -363,14 +363,13 @@ export function checkTargetAbi({ buildYaml, manifest, csproj, lines }) {
 
     const versions = JSON.parse(manifest)[0].versions;
     const offending = versions
-        .filter((v) => compareVersions(v.version, FIRST_VERSION_REQUIRING_MIN_ABI) >= 0)
         .filter((v) => compareVersions(v.targetAbi, MIN_ABI) < 0)
         .map((v) => v.version);
     if (offending.length > 0) {
         errors.push(`manifest.json versions below targetAbi ${MIN_ABI}: ${offending.join(', ')}.`);
     }
-    // An entry numbered X.Y.Z.<versionSuffix> is the build of that line (D-02): a 12 build offered with a
-    // 10.11 targetAbi would reach 10.11 servers that cannot load it.
+    // An entry numbered X.Y.Z.<versionSuffix> is the build of that line (D-02): it declares the line's
+    // targetAbi, or it would reach servers that cannot load it.
     for (const v of versions) {
         const line = lines.find((l) => v.version.split('.')[3] === l.versionSuffix);
         if (line && compareVersions(v.targetAbi, line.targetAbi) !== 0) {

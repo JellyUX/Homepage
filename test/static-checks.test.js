@@ -211,7 +211,7 @@ describe('checkTargetAbi', () => {
     const lines = [{ name: '12', sdk: '12.0.0', framework: 'net10.0', targetAbi: '12.0.0.0', versionSuffix: '12' }];
     const ok = {
         buildYaml: 'targetAbi: "12.0.0.0"\nframework: "net10.0"\n',
-        manifest: manifest([{ version: '2.3.0.0', targetAbi: '10.11.0.0' }, { version: '2.4.0.0', targetAbi: '10.11.9.0' }, { version: '2.18.0.12', targetAbi: '12.0.0.0' }]),
+        manifest: manifest([{ version: '2.18.0.12', targetAbi: '12.0.0.0' }, { version: '2.20.0.12', targetAbi: '12.0.0.0' }]),
         csproj: `<JellyfinVersion Condition="'$(JellyfinVersion)' == ''">12.0.0</JellyfinVersion>`,
         lines
     };
@@ -220,9 +220,10 @@ describe('checkTargetAbi', () => {
         expect(checkTargetAbi(ok)).toEqual([]);
     });
 
-    it('fails when a version calling GetUsers declares an older ABI', () => {
-        const errors = checkTargetAbi({ ...ok, manifest: manifest([{ version: '2.5.0.0', targetAbi: '10.11.0.0' }]) });
-        expect(errors).toHaveLength(1);
+    it('fails when a manifest version is offered to a server older than Jellyfin 12', () => {
+        expect(checkTargetAbi({ ...ok, manifest: manifest([{ version: '2.20.0.10', targetAbi: '10.11.9.0' }, { version: '2.3.0.0', targetAbi: '10.11.0.0' }]) })).toEqual([
+            'manifest.json versions below targetAbi 12.0.0.0: 2.20.0.10, 2.3.0.0.'
+        ]);
     });
 
     it('fails when the plugin compiles against a newer SDK than targetAbi', () => {
@@ -232,19 +233,17 @@ describe('checkTargetAbi', () => {
         );
     });
 
-    it('keeps the 10.11.9.0 floor GetUsers needs and the targetAbi of the line in the manifest (R11)', () => {
+    it('keeps the 12.0.0.0 floor of the line and its targetAbi in the manifest (R11)', () => {
         expect(checkTargetAbi({
             ...ok,
-            lines: [{ ...lines[0], sdk: '10.11.8', targetAbi: '10.11.8.0' }],
-            manifest: manifest([{ version: '2.4.0.0', targetAbi: '10.11.9.0' }]),
-            buildYaml: 'targetAbi: "10.11.8.0"\nframework: "net10.0"\n',
-            csproj: `<JellyfinVersion Condition="'$(JellyfinVersion)' == ''">10.11.8</JellyfinVersion>`
-        })).toEqual(['Jellyfin line 12 declares targetAbi 10.11.8.0, below the 10.11.9.0 the plugin needs (IUserManager.GetUsers).']);
-        expect(checkTargetAbi({ ...ok, manifest: manifest([{ version: '2.18.0.12', targetAbi: '10.11.9.0' }]) })).toEqual([
-            'manifest.json 2.18.0.12 declares targetAbi 10.11.9.0, its Jellyfin line 12 declares 12.0.0.0.'
+            lines: [{ ...lines[0], sdk: '11.0.0', targetAbi: '11.0.0.0' }],
+            manifest: manifest([]),
+            buildYaml: 'targetAbi: "11.0.0.0"\nframework: "net10.0"\n',
+            csproj: `<JellyfinVersion Condition="'$(JellyfinVersion)' == ''">11.0.0</JellyfinVersion>`
+        })).toEqual(['Jellyfin line 12 declares targetAbi 11.0.0.0, below the 12.0.0.0 the plugin supports.']);
+        expect(checkTargetAbi({ ...ok, manifest: manifest([{ version: '2.18.0.12', targetAbi: '12.4.0.0' }]) })).toEqual([
+            'manifest.json 2.18.0.12 declares targetAbi 12.4.0.0, its Jellyfin line 12 declares 12.0.0.0.'
         ]);
-        // Entries of the former 10.11 line (X.Y.Z.10) and of the releases before the 4th component (X.Y.Z.0).
-        expect(checkTargetAbi({ ...ok, manifest: manifest([{ version: '2.18.0.10', targetAbi: '10.11.9.0' }, { version: '2.17.3.0', targetAbi: '10.11.9.0' }]) })).toEqual([]);
     });
 
     it('fails when build.yaml is not the line or the line names another framework than the .csproj', () => {
