@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { datesError, dateFieldValue, storedDate } from '../src/Jellyfin.Plugin.JuxHomepage/Web/config-editors.js';
 import createController, { changedTabs, dropIndex, editorKind, escHtml, getExtraParam, initialTab, moveRow, previewHtml, refreshSettled, sortOption, tabSnapshot, toConfigRow, validateTmdb, widgetSummary } from '../src/Jellyfin.Plugin.JuxHomepage/Web/config.js';
 
 const CONFIG_HTML = readFileSync(resolve(__dirname, '../src/Jellyfin.Plugin.JuxHomepage/Web/config.html'), 'utf8');
@@ -132,7 +133,7 @@ describe('widgetSummary (F-50)', () => {
     const t = (key, params) => key + (params ? JSON.stringify(params) : '');
 
     it('lists the name, the value, the date window, the view mode and the item range', () => {
-        const seasonal = { CustomDisplayName: 'Halloween', ViewMode: 'Landscape', MinItems: 1, MaxItems: 20, ExtraParams: [{ Key: 'startDate', Value: '10-01' }, { Key: 'endDate', Value: '10-31' }] };
+        const seasonal = { CustomDisplayName: 'Halloween', ViewMode: 'Landscape', MinItems: 1, MaxItems: 20, StartDate: '10-01', EndDate: '10-31', ExtraParams: [] };
         expect(widgetSummary(seasonal, '', t)).toBe(
             'Halloween · admin.summary.window{"start":"10-01","end":"10-31"} · admin.viewmode.landscape · admin.summary.items{"min":1,"max":20}');
     });
@@ -230,7 +231,7 @@ describe('configuration page controller (F-33)', () => {
         Widgets: [
             { WidgetType: 'jux.admin.genre', Enabled: true, Order: 0, MinItems: 4, MaxItems: 20, ViewMode: 'Portrait', CustomDisplayName: 'Drame', ExtraParams: [{ Key: 'value', Value: 'Drame' }] },
             { WidgetType: 'jux.admin.collection', Enabled: true, Order: 1, MinItems: 4, MaxItems: 20, ViewMode: 'Portrait', CustomDisplayName: 'Harry Potter - Saga', ExtraParams: [{ Key: 'value', Value: 'c1' }] },
-            { WidgetType: 'jux.connected.seasonal', Enabled: true, Order: 2, MinItems: 1, MaxItems: 20, ViewMode: 'Portrait', ExtraParams: [{ Key: 'value', Value: 's1' }, { Key: 'startDate', Value: '10-01' }, { Key: 'endDate', Value: '10-31' }, { Key: 'theme', Value: 'halloween' }] }
+            { WidgetType: 'jux.connected.seasonal', Enabled: true, Order: 2, MinItems: 1, MaxItems: 20, ViewMode: 'Portrait', StartDate: '10-01', EndDate: '10-31', ExtraParams: [{ Key: 'value', Value: 's1' }, { Key: 'theme', Value: 'halloween' }] }
         ]
     };
 
@@ -1444,7 +1445,115 @@ describe('configuration page controller (F-33)', () => {
         const seasonal = card(2);
         expect(seasonal.getAttribute('data-is-admin')).toBe('0');
         expect(seasonal.querySelector('.jux-admin-widget-value')).toBeNull();
-        expect(seasonal.querySelector('.jux-seasonal-startdate').value).toBe('10-01');
+        expect(seasonal.querySelector('.jux-seasonal-startdate')).toBeNull();
+        expect(seasonal.querySelector('.jux-seasonal-theme').value).toBe('halloween');
         expect(seasonal.querySelector('.jux-admin-category-badge').textContent).toBe('admin.category.admin');
+    });
+
+    // D-08: every row has its dates, a window of one year or of every year.
+    async function save() {
+        window.ApiClient.updatePluginConfiguration = vi.fn(() => Promise.resolve({}));
+        window.Dashboard.processPluginConfigurationUpdateResult = vi.fn();
+        view.querySelector('.juxConfigForm').dispatchEvent(new Event('submit', { cancelable: true }));
+        await settle();
+        const call = window.ApiClient.updatePluginConfiguration.mock.calls[0];
+        return call ? call[1].Widgets : null;
+    }
+
+    it('D-08: shows the dates of every row, and saves a loaded row with the dates it had', async () => {
+        createController(view);
+        view.dispatchEvent(new Event('viewshow'));
+        await settle();
+
+        const year = new Date().getFullYear();
+        expect(card(0).querySelector('.jux-admin-start-date').value).toBe('');
+        expect(card(0).querySelector('.jux-admin-yearly').checked).toBe(false);
+        expect(card(2).querySelector('.jux-admin-start-date').value).toBe(year + '-10-01');
+        expect(card(2).querySelector('.jux-admin-end-date').value).toBe(year + '-10-31');
+        expect(card(2).querySelector('.jux-admin-yearly').checked).toBe(true);
+
+        const saved = await save();
+        expect(saved.map((w) => [w.StartDate, w.EndDate])).toEqual([[null, null], [null, null], ['10-01', '10-31']]);
+        expect(saved[2].ExtraParams.map((p) => p.Key)).toEqual(['value', 'theme']);
+    });
+
+    it('D-08: saves a window of one year as typed, and of every year as its month and day', async () => {
+        createController(view);
+        view.dispatchEvent(new Event('viewshow'));
+        await settle();
+        card(0).querySelector('.jux-admin-start-date').value = '2026-05-12';
+        card(0).querySelector('.jux-admin-end-date').value = '2026-05-24';
+        card(1).querySelector('.jux-admin-start-date').value = '2026-12-26';
+        card(1).querySelector('.jux-admin-end-date').value = '2027-01-06';
+        card(1).querySelector('.jux-admin-yearly').checked = true;
+
+        const saved = await save();
+
+        expect([saved[0].StartDate, saved[0].EndDate]).toEqual(['2026-05-12', '2026-05-24']);
+        expect([saved[1].StartDate, saved[1].EndDate]).toEqual(['12-26', '01-06']);
+    });
+
+    it('D-08: refuses to save dates that make no window, and shows why on the row', async () => {
+        createController(view);
+        view.dispatchEvent(new Event('viewshow'));
+        await settle();
+        card(0).querySelector('.jux-admin-start-date').value = '2026-05-24';
+        card(0).querySelector('.jux-admin-end-date').value = '2026-05-12';
+
+        expect(await save()).toBeNull();
+        const error = view.querySelector('#widgetDatesError_0');
+        expect(error.style.display).toBe('');
+        expect(error.textContent).toBe('admin.dates.order.error');
+        expect(error.classList.contains('jux-admin-field-error')).toBe(true);
+
+        card(0).querySelector('.jux-admin-end-date').value = '';
+        card(0).querySelector('.jux-admin-yearly').checked = true;
+        expect(await save()).toBeNull();
+        expect(view.querySelector('#widgetDatesError_0').textContent).toBe('admin.dates.yearly.error');
+
+        card(0).querySelector('.jux-admin-yearly').checked = false;
+        const saved = await save();
+        expect([saved[0].StartDate, saved[0].EndDate]).toEqual(['2026-05-24', null]);
+    });
+
+    it('D-08: lets a seasonal row without dates be saved, with the hint that it stays hidden', async () => {
+        createController(view);
+        view.dispatchEvent(new Event('viewshow'));
+        await settle();
+        card(2).querySelector('.jux-admin-start-date').value = '';
+        card(2).querySelector('.jux-admin-end-date').value = '';
+        card(2).querySelector('.jux-admin-yearly').checked = false;
+
+        const saved = await save();
+
+        expect([saved[2].StartDate, saved[2].EndDate]).toEqual([null, null]);
+        expect(view.querySelector('#seasonalDateError_2').style.display).toBe('');
+        expect(view.querySelector('#seasonalDateError_0')).toBeNull();
+    });
+});
+
+describe('row dates (D-08)', () => {
+    it('shows a day of every year in the current year, and 02-29 in a leap year', () => {
+        expect(dateFieldValue('10-31', new Date(2027, 5, 1))).toBe('2027-10-31');
+        expect(dateFieldValue('02-29', new Date(2027, 5, 1))).toBe('2028-02-29');
+        expect(dateFieldValue('02-29', new Date(2028, 0, 1))).toBe('2028-02-29');
+        expect(dateFieldValue('2026-05-12', new Date(2027, 5, 1))).toBe('2026-05-12');
+        expect(dateFieldValue(null, new Date(2027, 5, 1))).toBe('');
+    });
+
+    it('stores a day of one year whole, a day of every year without its year, and nothing for an empty field', () => {
+        expect(storedDate('2026-05-12', false)).toBe('2026-05-12');
+        expect(storedDate('2028-02-29', true)).toBe('02-29');
+        expect(storedDate('', true)).toBeNull();
+    });
+
+    it('names what makes the dates of a row unusable', () => {
+        expect(datesError({})).toBe('');
+        expect(datesError({ StartDate: '2026-05-12' })).toBe('');
+        expect(datesError({ StartDate: '2026-05-12', EndDate: '2026-05-12' })).toBe('');
+        expect(datesError({ StartDate: '2026-05-13', EndDate: '2026-05-12' })).toBe('admin.dates.order.error');
+        expect(datesError({ StartDate: '12-26', EndDate: '01-06' })).toBe('');
+        expect(datesError({ StartDate: '12-26', EndDate: null })).toBe('admin.dates.yearly.error');
+        expect(datesError({ StartDate: null, EndDate: '01-06' })).toBe('admin.dates.yearly.error');
     });
 });

@@ -42,6 +42,12 @@ public interface IWidget
     bool DefaultFeatured => false;
 
     /// <summary>
+    /// Gets a value indicating whether a row of this widget without dates stays hidden
+    /// (<see cref="SectionDates"/>): a section made to come and go with the calendar.
+    /// </summary>
+    bool RequiresDates => false;
+
+    /// <summary>
     /// Resolves this widget's single instance for a given user and configuration row.
     /// Single-instance widgets (Native/Admin/Connected) return <c>this</c> unconditionally.
     /// Personalized widgets return null when <paramref name="rank"/> has no scored value for this

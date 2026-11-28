@@ -58,8 +58,8 @@ public sealed class SeasonalWidgetDefaultsTests
         // Named by a translated key, never by an English name (TODO_V4.md 9.4, F-64).
         Assert.Null(preset.CustomDisplayName);
 
-        Assert.Equal(expectedStart, preset.ExtraParams.Single(e => e.Key == "startDate").Value);
-        Assert.Equal(expectedEnd, preset.ExtraParams.Single(e => e.Key == "endDate").Value);
+        Assert.Equal((expectedStart, expectedEnd), (preset.StartDate, preset.EndDate));
+        Assert.DoesNotContain(preset.ExtraParams, e => e.Key is "startDate" or "endDate");
         Assert.Equal(expectedTheme, preset.ExtraParams.Single(e => e.Key == "theme").Value);
         var filter = Assert.Single(preset.ExtraParams, e => e.Key == "genre" || e.Key == "tag");
         Assert.Equal((filterKey, filterValue), (filter.Key, filter.Value));

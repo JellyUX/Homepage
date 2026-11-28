@@ -138,6 +138,73 @@ export function halfInputsHtml(self, i, inputs) {
     return html + '</div>';
 }
 
+// The dates of a row (WidgetConfig.StartDate, EndDate): a day of one year, yyyy-MM-dd, or of every
+// year, MM-DD. A day of every year is shown in a date field with the current year, or the next leap
+// year for 02-29; only its month and day are stored.
+export function isYearlyDate(value) {
+    return /^\d{2}-\d{2}$/.test(value || '');
+}
+
+function yearlyFieldYear(monthDay, now) {
+    var year = now.getFullYear();
+    if (monthDay !== '02-29') { return year; }
+    while (new Date(year, 1, 29).getMonth() !== 1) { year++; }
+    return year;
+}
+
+export function dateFieldValue(value, now) {
+    return isYearlyDate(value) ? yearlyFieldYear(value, now || new Date()) + '-' + value : (value || '');
+}
+
+export function storedDate(fieldValue, yearly) {
+    if (!fieldValue) { return null; }
+    return yearly ? fieldValue.slice(5) : fieldValue;
+}
+
+// The translation key of what makes the dates of a row unusable, or '': a window of every year needs
+// both days, and a window of one year cannot end before it starts.
+export function datesError(w) {
+    var both = !!(w.StartDate && w.EndDate);
+    if (isYearlyDate(w.StartDate) || isYearlyDate(w.EndDate)) { return both ? '' : 'admin.dates.yearly.error'; }
+    return both && w.EndDate < w.StartDate ? 'admin.dates.order.error' : '';
+}
+
+// The date fields every row shows after its shared settings.
+function datesHtml(self, w, i) {
+    var yearly = isYearlyDate(w.StartDate) || isYearlyDate(w.EndDate);
+    var error = datesError(w);
+    var html = halfInputsHtml(self, i, [
+        ['widgetStart', 'jux-admin-start-date', 'admin.dates.start.label', 'type="date"', dateFieldValue(w.StartDate), ''],
+        ['widgetEnd', 'jux-admin-end-date', 'admin.dates.end.label', 'type="date"', dateFieldValue(w.EndDate), '']
+    ]);
+    html += '<div class="checkboxContainer"><label class="emby-checkbox-label">';
+    html += '<input type="checkbox" id="widgetYearly_' + i + '" class="emby-checkbox jux-admin-yearly"' + (yearly ? ' checked' : '') + ' />';
+    html += '<span class="checkboxLabel">' + self.escHtml(self.t('admin.dates.yearly.label')) + '</span>' + CHECKBOX_OUTLINE_HTML;
+    html += '</label></div>';
+    html += '<div class="fieldDescription jux-admin-field-error" id="widgetDatesError_' + i + '" style="display:none;">' + self.escHtml(error ? self.t(error) : '') + '</div>';
+    return html;
+}
+
+function readDates(card, w) {
+    var startEl = card.querySelector('.jux-admin-start-date');
+    var endEl = card.querySelector('.jux-admin-end-date');
+    var yearlyEl = card.querySelector('.jux-admin-yearly');
+    if (!startEl || !endEl || !yearlyEl) { return; }
+    w.StartDate = storedDate(startEl.value, yearlyEl.checked);
+    w.EndDate = storedDate(endEl.value, yearlyEl.checked);
+}
+
+// The dates of a row, then the fields its editor places after the shared settings.
+export function datesAndTailHtml(self, editor, w, i) {
+    return datesHtml(self, w, i) + (editor.tail ? editor.tail(self, w, i) : '');
+}
+
+// Reads the dates of a row, then the fields of its editor.
+export function readDatesAndEditor(self, editor, card, w) {
+    readDates(card, w);
+    editor.read(self, card, w);
+}
+
 // The editor of each kind of row (QUAL-03.a), chosen by editorKind: render(self, w, i, defaultName)
 // returns the fields placed under the row's header, tail(self, w, i) those placed after the shared
 // settings, read(self, card, w) writes them back to w.ExtraParams. The defaults of a new row come
@@ -312,13 +379,7 @@ export var EDITORS = {
                 ['newyear', self.t('admin.seasonal.theme.newyear')]
             ], self.getExtraParam(w, 'theme'));
             html += '</div>';
-            var date = ' placeholder="MM-JJ" pattern="\\d{2}-\\d{2}"';
-            html += halfInputsHtml(self, i, [
-                ['seasonalStart', 'jux-seasonal-startdate', 'admin.seasonal.startdate.label', 'type="text"', self.getExtraParam(w, 'startDate'), date],
-                ['seasonalEnd', 'jux-seasonal-enddate', 'admin.seasonal.enddate.label', 'type="text"', self.getExtraParam(w, 'endDate'), date]
-            ]);
             html += '<div class="fieldDescription jux-seasonal-date-error" style="display:none;" id="seasonalDateError_' + i + '">' + self.escHtml(self.t('admin.seasonal.date.error')) + '</div>';
-            html += '<div class="fieldDescription">' + self.escHtml(self.t('admin.seasonal.date.help')) + '</div>';
             html += halfInputsHtml(self, i, [
                 ['seasonalGenre', 'jux-seasonal-genre', 'admin.seasonal.genre.label', 'type="text"', self.getExtraParam(w, 'genre'), ''],
                 ['seasonalTag', 'jux-seasonal-tag', 'admin.seasonal.tag.label', 'type="text"', self.getExtraParam(w, 'tag'), '']
@@ -330,11 +391,7 @@ export var EDITORS = {
             var params = [{ Key: 'value', Value: self.getExtraParam(w, 'value') }];
             var nameKey = self.getExtraParam(w, 'nameKey');
             if (nameKey) { params.push({ Key: 'nameKey', Value: nameKey }); }
-            var startEl = card.querySelector('.jux-seasonal-startdate');
-            var endEl = card.querySelector('.jux-seasonal-enddate');
             var themeEl = card.querySelector('.jux-seasonal-theme');
-            if (startEl) { params.push({ Key: 'startDate', Value: startEl.value.trim() }); }
-            if (endEl) { params.push({ Key: 'endDate', Value: endEl.value.trim() }); }
             if (themeEl && themeEl.value) { params.push({ Key: 'theme', Value: themeEl.value }); }
             ['genre', 'tag'].forEach(function (key) {
                 var el = card.querySelector('.jux-seasonal-' + key);

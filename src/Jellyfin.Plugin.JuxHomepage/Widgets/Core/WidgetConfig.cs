@@ -74,6 +74,18 @@ public sealed class WidgetConfig
     public static readonly IReadOnlyList<int> FeaturedMinRatings = [6, 7, 8];
 
     /// <summary>
+    /// Gets or sets the first day the section shows, or null: a day of one year (<c>yyyy-MM-dd</c>) or of
+    /// every year (<c>MM-dd</c>), read by <see cref="SectionDates"/>. A seasonal section without dates
+    /// stays hidden; any other shows from the start.
+    /// </summary>
+    public string? StartDate { get; set; }
+
+    /// <summary>
+    /// Gets or sets the last day the section shows, or null, of the same kind as <see cref="StartDate"/>.
+    /// </summary>
+    public string? EndDate { get; set; }
+
+    /// <summary>
     /// Gets or sets the minimum number of instances to create for this widget type.
     /// Frozen (QUAL-02): kept on the model for schema stability, read by nothing since TODO_V2.md
     /// Phase 8 (every row is assigned a rank by <see cref="WidgetLayoutResolver"/> instead, see

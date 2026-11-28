@@ -38,6 +38,72 @@ public sealed class WidgetLayoutResolverTests
         Assert.Equal("Global Name", Assert.Single(descriptors).DisplayName);
     }
 
+    // D-08: the dates of a row decide whether the layout holds its section, whatever the widget.
+    [Theory]
+    [InlineData("2026-05-11", new[] { "always", "yearly" })]
+    [InlineData("2026-05-12", new[] { "always", "festival", "yearly" })]
+    [InlineData("2026-05-24", new[] { "always", "festival", "yearly" })]
+    [InlineData("2026-05-25", new[] { "always", "yearly" })]
+    [InlineData("2026-06-01", new[] { "always" })]
+    [InlineData("2027-05-12", new[] { "always", "yearly" })]
+    public async Task BuildDescriptors_StartDateAndEndDate_ShowARowOnlyOnTheDaysOfItsWindow(string today, string[] shown)
+    {
+        var registry = new WidgetRegistry();
+        registry.Register(MakeWidget("jux.test.widget", totalRecordCount: 10));
+        WidgetConfig Row(string name, string? start, string? end) => new()
+        {
+            WidgetType = "jux.test.widget",
+            CustomDisplayName = name,
+            Enabled = true,
+            MinItems = 1,
+            StartDate = start,
+            EndDate = end,
+            ExtraParams = [new WidgetExtraParam { Key = "value", Value = Guid.NewGuid().ToString() }]
+        };
+        var clock = new ManualTimeProvider { UtcNowValue = DateTimeOffset.Parse(today + "T12:00:00Z", System.Globalization.CultureInfo.InvariantCulture) };
+        var resolver = BuildResolver(
+            registry,
+            [Row("always", null, null), Row("festival", "2026-05-12", "2026-05-24"), Row("yearly", "05-01", "05-31")],
+            clock: clock);
+
+        var descriptors = await resolver.BuildDescriptors(Guid.NewGuid(), lang: null, CancellationToken.None);
+
+        Assert.Equal(shown, descriptors.Select(d => d.DisplayName));
+    }
+
+    [Fact]
+    public async Task BuildDescriptors_ARowOfAWidgetThatRequiresDates_IsHiddenWithoutThem()
+    {
+        var seasonal = new Mock<IWidget>();
+        seasonal.SetupGet(w => w.WidgetType).Returns("jux.test.seasonal");
+        seasonal.SetupGet(w => w.RequiresDates).Returns(true);
+        seasonal.SetupGet(w => w.Freshness).Returns(FreshnessLevel.Direct);
+        seasonal.SetupGet(w => w.Sources).Returns([]);
+        seasonal.Setup(w => w.Resolve(It.IsAny<Guid>(), It.IsAny<WidgetInstanceConfig>(), It.IsAny<int>())).Returns(seasonal.Object);
+        seasonal.Setup(w => w.GetDescriptor()).Returns(() => new WidgetDescriptor { WidgetType = "jux.test.seasonal" });
+        seasonal
+            .Setup(w => w.GetItemsAsync(It.IsAny<WidgetPayload>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new WidgetResult([new MediaBrowser.Model.Dto.BaseItemDto()], 5));
+        var registry = new WidgetRegistry();
+        registry.Register(seasonal.Object);
+        WidgetConfig Row(string name, string? start, string? end) => new()
+        {
+            WidgetType = "jux.test.seasonal",
+            CustomDisplayName = name,
+            Enabled = true,
+            MinItems = 1,
+            StartDate = start,
+            EndDate = end,
+            ExtraParams = [new WidgetExtraParam { Key = "value", Value = Guid.NewGuid().ToString() }]
+        };
+        var clock = new ManualTimeProvider { UtcNowValue = new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero) };
+        var resolver = BuildResolver(registry, [Row("undated", null, null), Row("new year", "12-26", "01-06"), Row("halloween", "10-01", "10-31")], clock: clock);
+
+        var descriptors = await resolver.BuildDescriptors(Guid.NewGuid(), lang: null, CancellationToken.None);
+
+        Assert.Equal(["new year"], descriptors.Select(d => d.DisplayName));
+    }
+
     [Fact]
     public void ResolveConfigRow_UserWidgetOverride_IsIgnoredWhileFrozen()
     {
@@ -331,7 +397,7 @@ public sealed class WidgetLayoutResolverTests
             NullLogger<WidgetLayoutResolver>.Instance);
     }
 
-    private static WidgetLayoutResolver BuildResolver(IWidgetRegistry registry, WidgetConfig[] widgets, int processors = 16)
+    private static WidgetLayoutResolver BuildResolver(IWidgetRegistry registry, WidgetConfig[] widgets, int processors = 16, TimeProvider? clock = null)
     {
         var userConfigStoreMock = new Mock<IUserConfigurationStore>();
         userConfigStoreMock
@@ -344,7 +410,8 @@ public sealed class WidgetLayoutResolverTests
             new LocalizationService(new Dictionary<string, IReadOnlyDictionary<string, string>>()),
             () => new PluginConfiguration { Widgets = widgets },
             NullLogger<WidgetLayoutResolver>.Instance,
-            processorCount: processors);
+            processorCount: processors,
+            timeProvider: clock);
     }
 
     private static FavoriteGenreWidget BuildFavoriteGenreWidget(User user, IReadOnlyList<BaseItem> watched)

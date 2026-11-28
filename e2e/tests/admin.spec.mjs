@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { env, login, loadedSections, watchJuxErrors, adminToken, pluginConfiguration } from '../helpers.mjs';
 
 function cardNames(page) {
-    return page.locator('#juxHomepageConfigPage:visible .jux-admin-widget-card .checkboxLabel').allInnerTexts();
+    return page.locator('#juxHomepageConfigPage:visible .jux-admin-widget-card .jux-admin-widget-header .checkboxLabel').allInnerTexts();
 }
 
 test('the admin page keeps Save in view and moves a section by drag and drop or by position (F-50)', async ({ page }) => {

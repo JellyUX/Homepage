@@ -12,7 +12,7 @@
     "jux.connected.importedlist": ["value", "order"],
     "jux.connected.now-playing-movies": [],
     "jux.connected.rewards": ["value", "ceremonyQid", "categoryQid", "year"],
-    "jux.connected.seasonal": ["value", "nameKey", "startDate", "endDate", "theme", "genre", "tag"],
+    "jux.connected.seasonal": ["value", "nameKey", "theme", "genre", "tag"],
     "jux.connected.top-rated-movies": [],
     "jux.connected.top-rated-shows": [],
     "jux.connected.trending-movies": [],
@@ -33,6 +33,8 @@
   },
   "rowFields": {
     "Featured": false,
-    "FeaturedMinRating": 0
+    "FeaturedMinRating": 0,
+    "StartDate": null,
+    "EndDate": null
   }
 }

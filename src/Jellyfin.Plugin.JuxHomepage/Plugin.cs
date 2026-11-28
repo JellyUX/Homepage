@@ -551,15 +551,9 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasPluginConfiguration, 
             widget.MinInstances = widget.MaxInstances;
         }
 
-        // Seasonal windows recur every year as MM-dd: an unparseable date is dropped at load and save
-        // (TODO_V4.md 5.5, F-23), so the stored configuration and the admin page never carry a window
-        // the widget would silently treat as never active.
-        if (widget.WidgetType == "jux.connected.seasonal")
-        {
-            widget.ExtraParams = widget.ExtraParams
-                .Where(p => p.Key is not (SeasonalWidget.StartDateParam or SeasonalWidget.EndDateParam) || SeasonalWidget.TryParseMonthDay(p.Value, out _))
-                .ToArray();
-        }
+        // A date that is not a real day is dropped at load and save (TODO_V4.md 5.5, F-23), so the stored
+        // configuration and the admin page never carry a window the layout would treat as never open.
+        SectionDates.Normalize(widget);
     }
 
     /// <summary>

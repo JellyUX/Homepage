@@ -91,12 +91,12 @@ public static class SeasonalWidgetDefaults
         MinInstances = 1,
         MaxInstances = 1,
         AllowUserOverride = false,
+        StartDate = startDate,
+        EndDate = endDate,
         ExtraParams =
         [
             new WidgetExtraParam { Key = SeasonalWidget.ValueParam, Value = id.ToString() },
             new WidgetExtraParam { Key = SeasonalWidget.NameKeyParam, Value = nameKey },
-            new WidgetExtraParam { Key = SeasonalWidget.StartDateParam, Value = startDate },
-            new WidgetExtraParam { Key = SeasonalWidget.EndDateParam, Value = endDate },
             new WidgetExtraParam { Key = SeasonalWidget.ThemeParam, Value = theme },
             new WidgetExtraParam { Key = filter.Key, Value = filter.Value }
         ]

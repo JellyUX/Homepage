@@ -59,6 +59,20 @@ Every widget section shares this set of fields, no matter its category:
 Widget pages in this site only document parameters that are specific to that widget, on top of this
 shared set.
 
+### Dates
+
+Every section has an optional **Start date** and **End date**: the section shows from the first day to
+the last, both included, in the local time of the server.
+
+- A window of one year (a festival, a release week) may have a single date: a start date alone shows
+  the section from that day on, an end date alone until that day.
+- With **Every year** ticked, only the month and the day count and the section comes back each year.
+  Such a window needs both dates and may run across the new year (December 26 to January 6).
+
+A section without dates always shows, except a [Seasonal](widgets/connected/seasonal.md) one, which
+stays hidden until it has both. A section appears or leaves when the home screen is next computed
+after midnight, a few minutes later at most for a user who keeps the home screen open.
+
 ### Sort order
 
 Admin, Personalized (except Because You Watched) and Seasonal sections also have a **Sort order**:

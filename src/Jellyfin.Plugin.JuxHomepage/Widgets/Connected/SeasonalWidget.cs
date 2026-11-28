@@ -1,4 +1,3 @@
-using System.Globalization;
 using Jellyfin.Data.Enums;
 using MediaBrowser.Controller.Dto;
 using MediaBrowser.Controller.Entities;
@@ -8,13 +7,14 @@ using MediaBrowser.Model.Querying;
 namespace Jellyfin.Plugin.JuxHomepage.Widgets.Connected;
 
 /// <summary>
-/// A configurable seasonal widget that shows library items during a recurring, admin-configured
-/// <c>MM-dd</c> date window (e.g. Halloween, Christmas), filtered by genres and/or tags. A section with
-/// neither is hidden (TODO_V4.md 9.2, F-60).
+/// A configurable seasonal widget that shows library items during the dates of its row (e.g. Halloween,
+/// Christmas, every year), filtered by genres and/or tags. A section with neither filter is hidden
+/// (TODO_V4.md 9.2, F-60), and so is one without dates (<see cref="RequiresDates"/>): the dates are those of
+/// any section (<see cref="SectionDates"/>), checked when the layout is built.
 /// <para>
 /// Classified as <see cref="WidgetCategory.Admin"/>: the category names the data source, here the
 /// local library (TODO_V4.md 6.4, F-37). The configuration page picks this widget's custom editor
-/// (theme, start/end date, genres, tags) by its <see cref="WidgetType"/>, not by its
+/// (theme, genres, tags) by its <see cref="WidgetType"/>, not by its
 /// category. The <c>jux.connected.</c> type prefix, the namespace and the documentation URL predate
 /// this and are kept, since saved configuration rows reference the type.
 /// </para>
@@ -35,12 +35,6 @@ public sealed class SeasonalWidget : IWidget
     /// <summary>The <c>ExtraParams</c> key of a preset's translated name.</summary>
     public const string NameKeyParam = WidgetConfig.NameKeyParam;
 
-    /// <summary>The <c>ExtraParams</c> key of the first day of the season, as MM-dd.</summary>
-    public const string StartDateParam = "startDate";
-
-    /// <summary>The <c>ExtraParams</c> key of the last day of the season, as MM-dd.</summary>
-    public const string EndDateParam = "endDate";
-
     /// <summary>The <c>ExtraParams</c> key of the visual theme of the section.</summary>
     public const string ThemeParam = "theme";
 
@@ -60,7 +54,7 @@ public sealed class SeasonalWidget : IWidget
     /// <param name="userManager">Jellyfin user manager.</param>
     /// <param name="libraryManager">Jellyfin library manager.</param>
     /// <param name="dtoService">Jellyfin DTO projection service.</param>
-    /// <param name="timeProvider">Time source of the current day (server local time). Defaults to <see cref="TimeProvider.System"/>.</param>
+    /// <param name="timeProvider">Time source of the daily random draw. Defaults to <see cref="TimeProvider.System"/>.</param>
     /// <param name="itemFetcher">Runs the section query in its configured order; a private one when null (tests).</param>
     public SeasonalWidget(
         IUserManager userManager,
@@ -93,6 +87,9 @@ public sealed class SeasonalWidget : IWidget
     public FreshnessLevel Freshness => FreshnessLevel.Deferred;
 
     /// <inheritdoc/>
+    public bool RequiresDates => true;
+
+    /// <inheritdoc/>
     public IReadOnlyList<string> Sources => SectionSources.MoviesAndSeries;
 
     /// <inheritdoc/>
@@ -103,21 +100,6 @@ public sealed class SeasonalWidget : IWidget
     {
         var extra = payload.ExtraParams;
         if (extra is null)
-        {
-            return Task.FromResult(WidgetResult.Empty);
-        }
-
-        extra.TryGetValue(StartDateParam, out var startDateRaw);
-        extra.TryGetValue(EndDateParam, out var endDateRaw);
-
-        if (!TryParseMonthDay(startDateRaw, out var start) || !TryParseMonthDay(endDateRaw, out var end))
-        {
-            // Missing or invalid dates are treated as "never active", mirroring AdminWidgetBase's
-            // fallback when its own single ExtraParams["value"] is missing.
-            return Task.FromResult(WidgetResult.Empty);
-        }
-
-        if (!IsInSeason(_timeProvider.GetLocalNow().DateTime, start, end))
         {
             return Task.FromResult(WidgetResult.Empty);
         }
@@ -174,51 +156,4 @@ public sealed class SeasonalWidget : IWidget
         extra.TryGetValue(key, out var raw) && raw is not null
             ? raw.Split('|', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
             : [];
-
-    /// <summary>
-    /// Parses a recurring <c>MM-dd</c> date string (e.g. <c>10-31</c>) into a month/day tuple.
-    /// </summary>
-    /// <param name="value">The raw string to parse.</param>
-    /// <param name="result">The parsed month/day tuple, if successful.</param>
-    /// <returns><see langword="true"/> if <paramref name="value"/> was a valid <c>MM-dd</c> date.</returns>
-    internal static bool TryParseMonthDay(string? value, out (int Month, int Day) result)
-    {
-        result = default;
-        if (string.IsNullOrEmpty(value))
-        {
-            return false;
-        }
-
-        // A fixed leap reference year is used purely to validate the month/day combination (e.g.
-        // reject "02-30" but keep "02-29", which parsing in the current year refuses three years out
-        // of four); the year itself is discarded, since the window recurs every year.
-        if (!DateTime.TryParseExact(
-                "2000-" + value,
-                "yyyy-MM-dd",
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.None,
-                out var parsed))
-        {
-            return false;
-        }
-
-        result = (parsed.Month, parsed.Day);
-        return true;
-    }
-
-    /// <summary>
-    /// Determines whether <paramref name="today"/> falls within a recurring <c>MM-dd</c> date window.
-    /// Handles windows that wrap across the end of the year (e.g. New Year's, Dec 26 to Jan 6).
-    /// </summary>
-    /// <param name="today">The current date (only month/day are considered).</param>
-    /// <param name="start">The window's start month/day.</param>
-    /// <param name="end">The window's end month/day.</param>
-    /// <returns><see langword="true"/> if <paramref name="today"/> is within the window.</returns>
-    private static bool IsInSeason(DateTime today, (int Month, int Day) start, (int Month, int Day) end)
-    {
-        var t = (today.Month, today.Day);
-        return start.CompareTo(end) <= 0
-            ? t.CompareTo(start) >= 0 && t.CompareTo(end) <= 0
-            : t.CompareTo(start) >= 0 || t.CompareTo(end) <= 0;
-    }
 }

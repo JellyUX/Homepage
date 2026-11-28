@@ -21,6 +21,7 @@ public sealed class WidgetLayoutResolver
     private readonly IUserConfigurationStore _userConfigStore;
     private readonly ILocalizationService _localizationService;
     private readonly Func<PluginConfiguration?> _getConfiguration;
+    private readonly TimeProvider _timeProvider;
     private readonly ILogger<WidgetLayoutResolver> _logger;
     private readonly BinaryMismatchReporter? _mismatchReporter;
     private readonly int _concurrentProbes;
@@ -41,6 +42,7 @@ public sealed class WidgetLayoutResolver
     /// the server, so the section left out of the layout is not silent (COMPAT-01.a). Null only logs it.
     /// </param>
     /// <param name="processorCount">The machine's processor count; <see cref="Environment.ProcessorCount"/> when null.</param>
+    /// <param name="timeProvider">Clock of the day a row's dates are compared to (server local time). Defaults to <see cref="TimeProvider.System"/>.</param>
     public WidgetLayoutResolver(
         IWidgetRegistry registry,
         IUserConfigurationStore userConfigStore,
@@ -48,8 +50,10 @@ public sealed class WidgetLayoutResolver
         Func<PluginConfiguration?> getConfiguration,
         ILogger<WidgetLayoutResolver> logger,
         BinaryMismatchReporter? mismatchReporter = null,
-        int? processorCount = null)
+        int? processorCount = null,
+        TimeProvider? timeProvider = null)
     {
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _registry = registry;
         _userConfigStore = userConfigStore;
         _localizationService = localizationService;
@@ -193,17 +197,20 @@ public sealed class WidgetLayoutResolver
     public IReadOnlyList<string> DirectSectionKeys(Guid userId) =>
         [.. EffectiveRows(userId).Where(row => !IsDeferred(row.Config.WidgetType)).Select(row => row.Key)];
 
-    // The enabled global rows the user did not hide, in order. A section the user hid (TODO_V4.md 8.3, F-36) is
-    // left out by the key of its global row; per-user overrides are frozen (QUAL-02, CONTRIBUTING.md).
+    // The enabled global rows the user did not hide and whose dates include today, in order. A section the
+    // user hid (TODO_V4.md 8.3, F-36) is left out by the key of its global row; per-user overrides are frozen
+    // (QUAL-02, CONTRIBUTING.md).
     private List<(WidgetConfig Config, string Key)> EffectiveRows(Guid userId)
     {
         var globalConfig = _getConfiguration()?.Widgets ?? [];
+        var today = DateOnly.FromDateTime(_timeProvider.GetLocalNow().DateTime);
         var hidden = new HashSet<string>(_userConfigStore.GetUserConfiguration(userId)?.HiddenSections ?? [], StringComparer.Ordinal);
         var keys = SectionKeys(globalConfig);
         return globalConfig
             .Where(row => !hidden.Contains(keys[row]))
             .Select(row => (Config: row, Key: keys[row]))
-            .Where(c => c.Config.Enabled)
+            .Where(c => c.Config.Enabled
+                && SectionDates.IsOpen(c.Config, today, _registry.GetByType(c.Config.WidgetType)?.RequiresDates == true))
             .OrderBy(c => c.Config.Order)
             .ToList();
     }

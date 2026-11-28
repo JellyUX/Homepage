@@ -36,22 +36,10 @@ public sealed class SeasonalWidgetTests
     }
 
     private static WidgetPayload BuildPayload(
-        string? startDate,
-        string? endDate,
         string? genre = null,
         string? tag = null)
     {
         var extra = new Dictionary<string, string>();
-        if (startDate is not null)
-        {
-            extra["startDate"] = startDate;
-        }
-
-        if (endDate is not null)
-        {
-            extra["endDate"] = endDate;
-        }
-
         if (genre is not null)
         {
             extra["genre"] = genre;
@@ -83,94 +71,6 @@ public sealed class SeasonalWidgetTests
     }
 
     // -------------------------------------------------------------------------
-    // Date window (in-season / out-of-season / wraparound / invalid)
-    // -------------------------------------------------------------------------
-
-    [Fact]
-    public async Task GetItemsAsync_MissingDates_ReturnsEmpty()
-    {
-        var widget = BuildWidget(out var libraryManagerMock, items: [new Movie { Name = "A" }]);
-
-        var result = await widget.GetItemsAsync(
-            new WidgetPayload { UserId = TestUser.Id, Limit = 20, ExtraParams = new Dictionary<string, string>() },
-            CancellationToken.None);
-
-        Assert.Equal(0, result.TotalRecordCount);
-        libraryManagerMock.Verify(m => m.GetItemsResult(It.IsAny<InternalItemsQuery>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task GetItemsAsync_InvalidDateFormat_ReturnsEmpty()
-    {
-        var widget = BuildWidget(out _, items: [new Movie { Name = "A" }]);
-
-        var result = await widget.GetItemsAsync(
-            BuildPayload("October 1st", "10-31"),
-            CancellationToken.None);
-
-        Assert.Equal(0, result.TotalRecordCount);
-    }
-
-    [Fact]
-    public async Task GetItemsAsync_TodayOutsideNonWrappingWindow_ReturnsEmpty()
-    {
-        // A short, fixed 3-day window (days 10-12) in a month roughly six months away from today's
-        // month -- far enough from today's own month that it can never accidentally include today,
-        // and entirely within one calendar month so it can never accidentally wrap across the year
-        // boundary (which would exercise the wraparound branch tested separately below instead).
-        var windowMonth = ((DateTime.Now.Month + 5) % 12) + 1;
-
-        var widget = BuildWidget(out var libraryManagerMock, items: [new Movie { Name = "A" }]);
-
-        var result = await widget.GetItemsAsync(
-            BuildPayload($"{windowMonth:D2}-10", $"{windowMonth:D2}-12"),
-            CancellationToken.None);
-
-        Assert.Equal(0, result.TotalRecordCount);
-        libraryManagerMock.Verify(m => m.GetItemsResult(It.IsAny<InternalItemsQuery>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task GetItemsAsync_TodayInsideNonWrappingWindow_QueriesLibrary()
-    {
-        var today = DateTime.Now;
-        var start = today.AddDays(-1);
-        var end = today.AddDays(1);
-
-        var widget = BuildWidget(out var libraryManagerMock, items: [new Movie { Name = "A" }]);
-
-        var result = await widget.GetItemsAsync(
-            BuildPayload($"{start.Month:D2}-{start.Day:D2}", $"{end.Month:D2}-{end.Day:D2}", tag: "holiday"),
-            CancellationToken.None);
-
-        Assert.Equal(1, result.TotalRecordCount);
-        libraryManagerMock.Verify(m => m.GetItemsResult(It.IsAny<InternalItemsQuery>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task GetItemsAsync_TodayInsideWrappingWindow_QueriesLibrary()
-    {
-        // A window that wraps across the new year (start > end, e.g. Dec 26 to Jan 6) but always
-        // covers "today" regardless of when the test runs, without depending on today actually being
-        // near a year boundary: a window starting exactly today and ending exactly yesterday has
-        // start > end in (Month, Day) tuple terms whenever the month doesn't change between the two
-        // (the common case) as well as when it does (a real year/month wrap) -- either way, "today"
-        // trivially satisfies "t >= start" since t == start.
-        var today = DateTime.Now;
-        var start = today;
-        var end = today.AddDays(-1);
-
-        var widget = BuildWidget(out var libraryManagerMock, items: [new Movie { Name = "A" }]);
-
-        var result = await widget.GetItemsAsync(
-            BuildPayload($"{start.Month:D2}-{start.Day:D2}", $"{end.Month:D2}-{end.Day:D2}", tag: "holiday"),
-            CancellationToken.None);
-
-        Assert.Equal(1, result.TotalRecordCount);
-        libraryManagerMock.Verify(m => m.GetItemsResult(It.IsAny<InternalItemsQuery>()), Times.Once);
-    }
-
-    // -------------------------------------------------------------------------
     // Genre / tag filters
     // -------------------------------------------------------------------------
 
@@ -189,7 +89,7 @@ public sealed class SeasonalWidgetTests
             .Returns(new QueryResult<BaseItem>([new Movie { Name = "A" }]));
 
         await widget.GetItemsAsync(
-            BuildPayload($"{start.Month:D2}-{start.Day:D2}", $"{end.Month:D2}-{end.Day:D2}", genre: "Horror"),
+            BuildPayload(genre: "Horror"),
             CancellationToken.None);
 
         Assert.NotNull(capturedQuery);
@@ -211,7 +111,7 @@ public sealed class SeasonalWidgetTests
             .Returns(new QueryResult<BaseItem>([new Movie { Name = "A" }]));
 
         await widget.GetItemsAsync(
-            BuildPayload($"{start.Month:D2}-{start.Day:D2}", $"{end.Month:D2}-{end.Day:D2}", tag: "spooky"),
+            BuildPayload(tag: "spooky"),
             CancellationToken.None);
 
         Assert.NotNull(capturedQuery);
@@ -226,7 +126,7 @@ public sealed class SeasonalWidgetTests
         var widget = BuildWidget(out var libraryManagerMock, items: [new Movie { Name = "A" }]);
 
         var result = await widget.GetItemsAsync(
-            BuildPayload($"{today.AddDays(-1):MM-dd}", $"{today.AddDays(1):MM-dd}", genre: " | ", tag: ""),
+            BuildPayload(genre: " | ", tag: ""),
             CancellationToken.None);
 
         Assert.Empty(result.Items);
@@ -245,7 +145,7 @@ public sealed class SeasonalWidgetTests
             .Returns(new QueryResult<BaseItem>([new Movie { Name = "A" }]));
 
         await widget.GetItemsAsync(
-            BuildPayload($"{today.AddDays(-1):MM-dd}", $"{today.AddDays(1):MM-dd}", genre: "Horror | Horreur", tag: "halloween|"),
+            BuildPayload(genre: "Horror | Horreur", tag: "halloween|"),
             CancellationToken.None);
 
         Assert.Equal(["Horror", "Horreur"], capturedQuery!.Genres);
@@ -268,39 +168,25 @@ public sealed class SeasonalWidgetTests
         var end = today.AddDays(1);
 
         var result = await widget.GetItemsAsync(
-            BuildPayload($"{start.Month:D2}-{start.Day:D2}", $"{end.Month:D2}-{end.Day:D2}"),
+            BuildPayload(),
             CancellationToken.None);
 
         Assert.Equal(0, result.TotalRecordCount);
     }
 
     // -------------------------------------------------------------------------
-    // Time source and MM-dd parsing (TODO_V4.md 5.5, F-23)
+    // Dates: those of any section, checked when the layout is built (SectionDatesTests)
     // -------------------------------------------------------------------------
 
-    [Theory]
-    [InlineData("2027-01-03", 1)]
-    [InlineData("2026-12-26", 1)]
-    [InlineData("2027-02-01", 0)]
-    public async Task GetItemsAsync_YearWrappingWindow_FollowsTheInjectedClock(string today, int expected)
+    [Fact]
+    public async Task GetItemsAsync_NoLongerLooksAtTheCalendar_ButARowWithoutDatesStaysHidden()
     {
-        var clock = new ManualTimeProvider { UtcNowValue = DateTimeOffset.Parse(today + "T12:00:00Z", System.Globalization.CultureInfo.InvariantCulture) };
+        var clock = new ManualTimeProvider { UtcNowValue = new DateTimeOffset(2027, 2, 1, 12, 0, 0, TimeSpan.Zero) };
         var widget = BuildWidget(out _, [new Movie { Id = Guid.NewGuid(), Name = "Fireworks" }], clock);
 
-        var result = await widget.GetItemsAsync(BuildPayload("12-26", "01-06", tag: "new year's eve"), CancellationToken.None);
+        var result = await widget.GetItemsAsync(BuildPayload(tag: "new year's eve"), CancellationToken.None);
 
-        Assert.Equal(expected, result.Items.Count);
-    }
-
-    [Theory]
-    [InlineData("02-29", true)]
-    [InlineData("10-31", true)]
-    [InlineData("02-30", false)]
-    [InlineData("13-01", false)]
-    [InlineData("1-5", false)]
-    [InlineData("", false)]
-    public void TryParseMonthDay_AcceptsEveryRealDayOfAnyYear(string value, bool expected)
-    {
-        Assert.Equal(expected, SeasonalWidget.TryParseMonthDay(value, out _));
+        Assert.Single(result.Items);
+        Assert.True(widget.RequiresDates);
     }
 }

@@ -2,7 +2,7 @@
 // Imported by config.js as ./configurationpage?name=juxhomepageconfigsectionsjs, a plugin page of its own
 // (Plugin.GetPages), so it is served like config.js, without cache headers.
 
-import { escHtml, getExtraParam, CHECKBOX_OUTLINE_HTML, selectHtml } from './configurationpage?name=juxhomepageconfigeditorsjs';
+import { escHtml, CHECKBOX_OUTLINE_HTML, selectHtml, datesAndTailHtml, readDatesAndEditor } from './configurationpage?name=juxhomepageconfigeditorsjs';
 
 // Returns a copy of rows with the row at index from moved to index to (clamped to the list), the
 // other rows keeping their relative order.
@@ -102,6 +102,8 @@ export function toConfigRow(widget, i) {
         FeaturedMinRating: FEATURED_MIN_RATINGS.indexOf(Number(widget.FeaturedMinRating)) === -1 ? 0 : Number(widget.FeaturedMinRating),
         SortBy: sortOption(widget)[0],
         SortOrder: sortOption(widget)[1],
+        StartDate: widget.StartDate || null,
+        EndDate: widget.EndDate || null,
         ExtraParams: widget.ExtraParams || []
     });
 }
@@ -141,8 +143,8 @@ export function widgetSummary(widget, valueLabel, t) {
     var parts = [];
     if (widget.CustomDisplayName) { parts.push(widget.CustomDisplayName); }
     if (valueLabel && parts.indexOf(valueLabel) === -1) { parts.push(valueLabel); }
-    var start = getExtraParam(widget, 'startDate');
-    var end = getExtraParam(widget, 'endDate');
+    var start = widget.StartDate;
+    var end = widget.EndDate;
     if (start && end) { parts.push(t('admin.summary.window', { start: start, end: end })); }
     parts.push(widget.Featured ? t('admin.featured.label') : t('admin.viewmode.' + String(widget.ViewMode || 'Portrait').toLowerCase()));
     parts.push(t('admin.summary.items', { min: widget.MinItems, max: widget.MaxItems }));
@@ -442,7 +444,7 @@ export function sectionsTab(view, byId) {
                         html += '</div>';
                     }
 
-                    if (editor.tail) { html += editor.tail(self, w, i); }
+                    html += datesAndTailHtml(self, editor, w, i);
 
                     html += '<div class="jux-admin-preview-actions">';
                     html += '<button type="button" class="emby-button raised jux-admin-btn-preview" data-index="' + i + '" aria-controls="juxPreview_' + i + '">';
@@ -694,7 +696,7 @@ export function sectionsTab(view, byId) {
                 if (minEl) { w.MinItems = Math.max(0, parseInt(minEl.value, 10) || 0); }
                 if (maxEl) { w.MaxItems = Math.max(1, parseInt(maxEl.value, 10) || 1); }
                 if (viewEl) { w.ViewMode = viewEl.value; }
-                self.editorOf(w.WidgetType).read(self, card, w);
+                readDatesAndEditor(self, self.editorOf(w.WidgetType), card, w);
             });
         },
 

@@ -26,8 +26,6 @@ const SAMPLE = {
     ceremonyQid: 'Q19020',
     categoryQid: 'Q102427',
     nameKey: 'jux.seasonal.halloween',
-    startDate: '10-01',
-    endDate: '10-31',
     theme: 'halloween',
     genre: 'Horror',
     tag: 'halloween',

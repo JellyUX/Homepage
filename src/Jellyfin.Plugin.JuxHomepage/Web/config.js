@@ -3,7 +3,7 @@
 // config.html ("__plugin/juxhomepageconfigjs", served by Plugin.GetPages) and creates one controller
 // per view. The pure helpers are exported for the Vitest suite.
 
-import { escHtml, getExtraParam, DEDICATED_EDITORS, addCheckboxOutlines, editorKind, DEFAULT_EDITOR, EDITORS } from './configurationpage?name=juxhomepageconfigeditorsjs';
+import { escHtml, getExtraParam, DEDICATED_EDITORS, addCheckboxOutlines, editorKind, DEFAULT_EDITOR, EDITORS, datesError } from './configurationpage?name=juxhomepageconfigeditorsjs';
 import { TMDB_PAGES_CONFIG_KEY, voteCountMin, refreshSettled, sourcesTab } from './configurationpage?name=juxhomepageconfigsourcesjs';
 import { moveRow, dropIndex, SORT_OPTIONS, sortOption, FEATURED_MIN_RATINGS, toConfigRow, previewHtml, widgetSummary, sectionsTab } from './configurationpage?name=juxhomepageconfigsectionsjs';
 
@@ -271,8 +271,11 @@ function createConfigPage(view) {
 
         // The field a row cannot be saved without, when it is empty: an admin row's value, a Rewards
         // row's ceremony or category as a Wikidata Q-id, the form RewardsFilter accepts (the server refuses
-        // the Save otherwise, FIAB-02). Null when the row can be saved.
+        // the Save otherwise, FIAB-02), or dates that make no window. Null when the row can be saved.
         requiredFieldError: function (w, i) {
+            if (datesError(w)) {
+                return { errorId: 'widgetDatesError_' + i, fieldId: 'widgetEnd_' + i };
+            }
             if (this.isAdmin(w.WidgetType) && !this.getExtraValue(w)) {
                 return { errorId: 'juxValError_' + i, fieldId: 'widgetValue_' + i };
             }
@@ -582,7 +585,7 @@ function createConfigPage(view) {
             self.state.sortedWidgets.forEach(function (w, i) {
                 var error = self.requiredFieldError(w, i);
                 if (!error) {
-                    ['#juxValError_' + i, '#juxRewardsError_' + i].forEach(function (id) {
+                    ['#juxValError_' + i, '#juxRewardsError_' + i, '#widgetDatesError_' + i].forEach(function (id) {
                         var errEl = list ? list.querySelector(id) : null;
                         if (errEl) { errEl.style.display = 'none'; }
                     });
@@ -593,22 +596,11 @@ function createConfigPage(view) {
                 self._expandedRows.add(w);
             });
 
-            // Seasonal sections show an inline hint (not a save-blocking error) when their
-            // start/end date is empty or not a real day: unlike Admin's "Value" field, such a date
-            // is not a broken configuration -- SeasonalWidget itself already treats it as "never
-            // active" and the section is generically excluded from the home screen (same
-            // MinItems=0-items mechanism as any other widget with no results), so saving is still
-            // allowed and the admin can fill in the dates afterward. A date typed outside the MM-JJ
-            // form is a typing slip the field's pattern refuses: revealInvalidField above brings it
-            // into view before this point (DR-018).
-            var seasonalDatePattern = /^\d{2}-\d{2}$/;
+            // A seasonal section without both its dates shows an inline hint, not a save-blocking error:
+            // the section stays hidden (IWidget.RequiresDates) and the admin can fill the dates in later.
             self.state.sortedWidgets.forEach(function (w, i) {
-                if (!self.isSeasonal(w.WidgetType)) { return; }
-                var startVal = self.getExtraParam(w, 'startDate');
-                var endVal = self.getExtraParam(w, 'endDate');
-                var errEl = list ? byId('seasonalDateError_' + i) : null;
-                var valid = seasonalDatePattern.test(startVal) && seasonalDatePattern.test(endVal);
-                if (errEl) { errEl.style.display = valid ? 'none' : ''; }
+                var errEl = list && self.isSeasonal(w.WidgetType) ? byId('seasonalDateError_' + i) : null;
+                if (errEl) { errEl.style.display = w.StartDate && w.EndDate ? 'none' : ''; }
             });
 
             if (hasValueError) {

@@ -625,28 +625,22 @@ public sealed class PluginValidationTests
             config.Widgets.Select(w => w.ViewMode));
     }
 
-    [Fact]
-    public void ValidateConfiguration_DropsUnparseableSeasonalDatesOnly()
+    [Theory]
+    [InlineData("13-40", "02-29", null, null)]
+    [InlineData("02-30", "2026-05-24", null, "2026-05-24")]
+    [InlineData("2026-05-12", "05-24", null, null)]
+    [InlineData("10-01", null, null, null)]
+    [InlineData(" 2026-05-12 ", "", "2026-05-12", null)]
+    [InlineData("12-26", "01-06", "12-26", "01-06")]
+    public void ValidateConfiguration_KeepsOnlyAStartDateAndAnEndDateThatMakeAWindow(string? start, string? end, string? keptStart, string? keptEnd)
     {
         var config = new PluginConfiguration
         {
-            Widgets =
-            [
-                new WidgetConfig
-                {
-                    WidgetType = "jux.connected.seasonal",
-                    ExtraParams =
-                    [
-                        new WidgetExtraParam { Key = "value", Value = "preset-1" },
-                        new WidgetExtraParam { Key = "startDate", Value = "13-40" },
-                        new WidgetExtraParam { Key = "endDate", Value = "02-29" }
-                    ]
-                }
-            ]
+            Widgets = [new WidgetConfig { WidgetType = "jux.admin.genre", StartDate = start, EndDate = end }]
         };
 
         Plugin.ValidateConfiguration(config);
 
-        Assert.Equal(["value", "endDate"], config.Widgets[0].ExtraParams.Select(p => p.Key));
+        Assert.Equal((keptStart, keptEnd), (config.Widgets[0].StartDate, config.Widgets[0].EndDate));
     }
 }

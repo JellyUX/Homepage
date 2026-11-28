@@ -36,6 +36,7 @@ public sealed class ExtraParamsContractTests
             var expected = field.Value.ValueKind switch
             {
                 JsonValueKind.True or JsonValueKind.False => (object)field.Value.GetBoolean(),
+                JsonValueKind.Null => null,
                 _ => field.Value.GetInt32()
             };
             Assert.Equal(expected, property.GetValue(row));
