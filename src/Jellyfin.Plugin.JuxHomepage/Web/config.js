@@ -5,6 +5,7 @@
 
 import { escHtml, getExtraParam, DEDICATED_EDITORS, addCheckboxOutlines, editorKind, DEFAULT_EDITOR, EDITORS, datesError } from './configurationpage?name=juxhomepageconfigeditorsjs';
 import { TMDB_PAGES_CONFIG_KEY, voteCountMin, refreshSettled, sourcesTab } from './configurationpage?name=juxhomepageconfigsourcesjs';
+import { listsTab } from './configurationpage?name=juxhomepageconfiglistsjs';
 import { moveRow, dropIndex, SORT_OPTIONS, sortOption, FEATURED_MIN_RATINGS, toConfigRow, previewHtml, widgetSummary, sectionsTab } from './configurationpage?name=juxhomepageconfigsectionsjs';
 
 export { escHtml, getExtraParam, editorKind, refreshSettled, moveRow, dropIndex, SORT_OPTIONS, sortOption, FEATURED_MIN_RATINGS, toConfigRow, previewHtml, widgetSummary };
@@ -212,7 +213,7 @@ function createConfigPage(view) {
 
         // Connected rows and the dedicated editors share the same card layout.
         isConnected: function (widgetType) {
-            return ['connected', 'discover', 'rewards', 'seasonal', 'local'].indexOf(this.editorKindOf(widgetType)) !== -1;
+            return ['connected', 'discover', 'rewards', 'seasonal', 'local', 'importedlist'].indexOf(this.editorKindOf(widgetType)) !== -1;
         },
 
         isNative: function (widgetType) {
@@ -282,7 +283,7 @@ function createConfigPage(view) {
             if (this.isRewards(w.WidgetType) && !QID.test(this.getExtraParam(w, 'ceremonyQid')) && !QID.test(this.getExtraParam(w, 'categoryQid'))) {
                 return { errorId: 'juxRewardsError_' + i, fieldId: 'rewardsceremony_' + i };
             }
-            return null;
+            return this.listRequiredError(w, i);
         },
 
         // Generic ExtraParams[key] lookup, used for admin "value" and personalized settings
@@ -523,7 +524,7 @@ function createConfigPage(view) {
                 ApiClient.getPluginConfiguration(self.PLUGIN_ID),
                 ApiClient.getJSON(ApiClient.getUrl('JuxHomepage/Admin/Catalog')),
                 self.loadLocalizations(),
-                ApiClient.getJSON(ApiClient.getUrl('JuxHomepage/Admin/Warnings')).catch(function () { return []; })
+                ApiClient.getJSON(ApiClient.getUrl('JuxHomepage/Admin/Warnings')).catch(function () { return []; }), self.loadLists()
             ]).then(function (results) {
                 self.state.config = results[0];
                 var catalog = results[1] || {};
@@ -585,7 +586,7 @@ function createConfigPage(view) {
             self.state.sortedWidgets.forEach(function (w, i) {
                 var error = self.requiredFieldError(w, i);
                 if (!error) {
-                    ['#juxValError_' + i, '#juxRewardsError_' + i, '#widgetDatesError_' + i].forEach(function (id) {
+                    ['#juxValError_' + i, '#juxRewardsError_' + i, '#widgetDatesError_' + i, '#listRequired_' + i].forEach(function (id) {
                         var errEl = list ? list.querySelector(id) : null;
                         if (errEl) { errEl.style.display = 'none'; }
                     });
@@ -639,7 +640,7 @@ function createConfigPage(view) {
                     if (window.JUXHomepage && typeof window.JUXHomepage.forget === 'function') {
                         window.JUXHomepage.forget();
                     }
-                    return result;
+                    return self.flushListDeletions().then(function () { return result; });
                 });
             }).then(function (result) {
                 Dashboard.hideLoadingMsg();
@@ -700,7 +701,7 @@ function createConfigPage(view) {
             this._shown = true;
             this.loadConfig();
         }
-    }, sourcesTab(view, byId), sectionsTab(view, byId));
+    }, sourcesTab(view, byId), sectionsTab(view, byId), listsTab(view, byId));
 }
 
 export default function (view) {

@@ -135,29 +135,71 @@ public class JuxHomepageListsController : ControllerBase
             : StatusCode(StatusCodes.Status500InternalServerError, new ImportedListError("NotStored"));
     }
 
-    /// <summary>Returns the imported lists, damaged ones included.</summary>
+    /// <summary>Sends back the file of a list, byte for byte as it was sent.</summary>
+    /// <param name="id">The list.</param>
+    /// <returns>200 with the file; 404 for an unknown list or a file that cannot be read.</returns>
+    [HttpGet("Lists/{id}/Source")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public ActionResult GetListSource([FromRoute] Guid id)
+    {
+        return _store.ReadSource(id) is { } source ? File(source, "text/csv", id.ToString("N") + ".csv") : NotFound();
+    }
+
+    /// <summary>
+    /// Removes every correction of a list, then matches it again: the way out for a list whose corrections
+    /// can no longer be read.
+    /// </summary>
+    /// <param name="id">The list.</param>
+    /// <returns>204 once removed; 404 for an unknown list.</returns>
+    [HttpDelete("Lists/{id}/Corrections")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public IActionResult ResetListCorrections([FromRoute] Guid id)
+    {
+        if (!_store.ResetCorrections(id))
+        {
+            return NotFound();
+        }
+
+        _matching.Queue(id);
+        return NoContent();
+    }
+
+    /// <summary>Returns the imported lists, damaged ones included, each with the figures of its matching.</summary>
     /// <returns>One summary per list.</returns>
     [HttpGet("Lists")]
     [Authorize(Policy = Policies.RequiresElevation)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public ActionResult<IReadOnlyList<ImportedListSummary>> GetLists()
     {
-        return Ok(_store.ReadAll().Select(entry => ImportedListSummary.From(entry.Id, entry.Read)).ToList().AsReadOnly());
+        return Ok(_store.ReadAll()
+            .Select(entry => ImportedListSummary.From(entry.Id, entry.Read) with { Matching = _matching.GetReport(entry.Id)?.Summarize() })
+            .ToList()
+            .AsReadOnly());
     }
 
     /// <summary>Imports the list file sent as the body of the request.</summary>
     /// <param name="name">The name of the list; the name the file gives when omitted.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>201 with the new list; 400 with the reason a file was refused; 413 over the size limit; 500 when it could not be stored.</returns>
+    /// <returns>201 with the new list; 400 with the reason a file was refused; 409 when the server already keeps as many lists as it may; 413 over the size limit; 500 when it could not be stored.</returns>
     [HttpPost("Lists")]
     [Authorize(Policy = Policies.RequiresElevation)]
     [RequestSizeLimit(ListCsvReader.MaxBytes)]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status413PayloadTooLarge)]
     [ProducesResponseType(StatusCodes.Status500InternalServerError)]
     public async Task<ActionResult<ImportedListSummary>> UploadList([FromQuery] string? name, CancellationToken cancellationToken)
     {
+        if (_store.ReadAll().Count >= ImportedListStore.MaxLists)
+        {
+            return Conflict(new ImportedListError("TooManyLists"));
+        }
+
         var (source, document, refusal) = await ReadListAsync(cancellationToken).ConfigureAwait(false);
         if (refusal is not null)
         {

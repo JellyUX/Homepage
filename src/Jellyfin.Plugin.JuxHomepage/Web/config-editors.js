@@ -26,6 +26,7 @@ export var DEDICATED_EDITORS = {
     'jux.connected.discover-movies': 'discover',
     'jux.connected.rewards': 'rewards',
     'jux.connected.seasonal': 'seasonal',
+    'jux.connected.importedlist': 'importedlist',
     'jux.local.recently-released': 'local',
     'jux.local.top-rated': 'local'
 };

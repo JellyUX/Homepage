@@ -167,7 +167,8 @@ public sealed class ListMatchingService : IDisposable
             NotFound = entries.Where(e => e.Status == ListMatchStatus.NotFound).ToList(),
             Ambiguous = entries.Where(e => e.Status == ListMatchStatus.Ambiguous).ToList(),
             MatchedByYearTolerance = entries.Where(e => e.Method == ListMatchMethod.YearTolerance).ToList(),
-            MatchedByTmdb = entries.Where(e => e.Method == ListMatchMethod.Tmdb).ToList()
+            MatchedByTmdb = entries.Where(e => e.Method == ListMatchMethod.Tmdb).ToList(),
+            Corrected = entries.Where(e => e.Method == ListMatchMethod.Manual).ToList()
         };
     }
 

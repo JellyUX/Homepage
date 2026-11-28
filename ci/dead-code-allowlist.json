@@ -26,6 +26,8 @@
         "Controllers/JuxHomepageController.cs:GetWatchlistIds": "HTTP route of JuxHomepageController, called by the client scripts and the admin page through the API",
         "Controllers/JuxHomepageController.cs:GetWatchlistItems": "HTTP route of JuxHomepageController, called by the client scripts and the admin page through the API",
         "Controllers/JuxHomepageListsController.cs:DeleteList": "HTTP route of JuxHomepageListsController, called through the API",
+        "Controllers/JuxHomepageListsController.cs:GetListSource": "HTTP route of JuxHomepageListsController, called through the API",
+        "Controllers/JuxHomepageListsController.cs:ResetListCorrections": "HTTP route of JuxHomepageListsController, called through the API",
         "Controllers/JuxHomepageListsController.cs:GetListReport": "HTTP route of JuxHomepageListsController, called through the API",
         "Controllers/JuxHomepageListsController.cs:GetLists": "HTTP route of JuxHomepageListsController, called through the API",
         "Controllers/JuxHomepageListsController.cs:MatchList": "HTTP route of JuxHomepageListsController, called through the API",

@@ -70,6 +70,10 @@ describe('ExtraParams contract (QUAL-06.a)', () => {
                 if (/^JuxHomepage\/Widget\/.+\/values$/.test(url)) {
                     return Promise.resolve([{ Value: SAMPLE.value, Label: SAMPLE.value }]);
                 }
+                if (url === 'JuxHomepage/Lists') {
+                    // The list the imported list row names: a row without a list sent cannot be saved.
+                    return Promise.resolve([{ Id: SAMPLE.value, Name: 'A list', EntryCount: 1, SourceFormat: 'GenericCsv', UpdatedAtUtc: '2026-11-28T00:00:00Z' }]);
+                }
                 return Promise.resolve(url === 'JuxHomepage/Localizations' ? {} : []);
             }),
             getUrl: (route) => route,

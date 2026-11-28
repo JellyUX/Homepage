@@ -103,6 +103,9 @@ public sealed class ImportedListStore
     /// <summary>The format written to <c>list.json</c> and <c>corrections.json</c>.</summary>
     internal const int FormatVersion = 1;
 
+    /// <summary>The largest number of lists kept, lists waiting to be purged left out.</summary>
+    internal const int MaxLists = 200;
+
     /// <summary>The source file of a list.</summary>
     internal const string SourceFileName = "source.csv";
 
@@ -316,6 +319,29 @@ public sealed class ImportedListStore
             return read.Status == StoredReadStatus.Damaged
                 ? new(StoredReadStatus.Damaged, null, true)
                 : new(StoredReadStatus.Ok, read.Value?.Corrections ?? [], read.PrimaryDamaged);
+        }
+    }
+
+    /// <summary>
+    /// Removes the corrections of a list and their backup copy, damaged or not: the way out for a list
+    /// whose corrections can no longer be read.
+    /// </summary>
+    /// <param name="id">The list.</param>
+    /// <returns>False when there is no such list.</returns>
+    public bool ResetCorrections(Guid id)
+    {
+        lock (_gate)
+        {
+            if (ReadGuarded<StoredList>(PathOf(id, ListFileName), l => IsWhole(l) && l.Id == id).Status == StoredReadStatus.Missing)
+            {
+                return false;
+            }
+
+            TryDelete(PathOf(id, CorrectionsFileName));
+            TryDelete(PathOf(id, CorrectionsFileName) + BackupSuffix);
+            _reportedDamage.Remove(PathOf(id, CorrectionsFileName));
+            _damageCheckedAt = null;
+            return true;
         }
     }
 

@@ -65,7 +65,74 @@ public sealed class JuxHomepageListsControllerTests : IDisposable
         Assert.All(
             Directory.GetFiles(folder).Where(path => Path.GetFileName(path) != ImportedListStore.SourceFileName),
             path => Assert.DoesNotContain("script", File.ReadAllText(path), StringComparison.OrdinalIgnoreCase));
-        Assert.Equal(summary, Assert.Single(Lists()));
+        var listed = Assert.Single(Lists());
+        Assert.Equal(summary, listed with { Matching = null });
+        Assert.Equal(("LetterboxdList", false), (listed.SourceFormat, listed.HasCollection));
+        Assert.Equal(new ListMatchingSummary(ListMatchingState.Done, 1, 0, 1, 0, 0, ListTmdbState.NoKey, false), listed.Matching);
+    }
+
+    [Fact]
+    public async Task GetListSource_SendsBackTheFileByteForByte()
+    {
+        var bytes = Encoding.UTF8.GetBytes(LetterboxdList);
+        var created = await Controller(bytes).UploadList(null, CancellationToken.None);
+        var id = Assert.IsType<ImportedListSummary>(Assert.IsType<ObjectResult>(created.Result).Value).Id;
+        var controller = new JuxHomepageListsController(_store, _matching);
+
+        var file = Assert.IsType<FileContentResult>(controller.GetListSource(id));
+
+        Assert.Equal(bytes, file.FileContents);
+        Assert.Equal("text/csv", file.ContentType);
+        Assert.Equal(id.ToString("N") + ".csv", file.FileDownloadName);
+        Assert.IsType<NotFoundResult>(controller.GetListSource(Guid.NewGuid()));
+    }
+
+    [Fact]
+    public async Task ResetListCorrections_FreesAListWhoseCorrectionsCanNoLongerBeRead()
+    {
+        var created = await Controller(Encoding.UTF8.GetBytes(LetterboxdList)).UploadList(null, CancellationToken.None);
+        var id = Assert.IsType<ImportedListSummary>(Assert.IsType<ObjectResult>(created.Result).Value).Id;
+        await _matching.WhenIdleForTesting();
+        var controller = new JuxHomepageListsController(_store, _matching);
+        var key = Assert.IsType<ListReport>(Assert.IsType<OkObjectResult>(controller.GetListReport(id).Result).Value).NotFound[0].Key;
+        Assert.IsType<NoContentResult>(controller.SetListCorrection(id, new ListCorrectionRequest { Key = key, NoMatch = true }));
+        await _matching.WhenIdleForTesting();
+        var corrected = Assert.IsType<ListReport>(Assert.IsType<OkObjectResult>(controller.GetListReport(id).Result).Value);
+        Assert.Equal(key, Assert.Single(corrected.Corrected).Key);
+        var folder = Path.Combine(_dataFolder, "lists", id.ToString("N"));
+        File.WriteAllText(Path.Combine(folder, ImportedListStore.CorrectionsFileName), "{");
+        File.WriteAllText(Path.Combine(folder, ImportedListStore.CorrectionsFileName + ImportedListStore.BackupSuffix), "{");
+        Assert.IsType<ConflictObjectResult>(controller.SetListCorrection(id, new ListCorrectionRequest { Key = key }));
+
+        var reset = controller.ResetListCorrections(id);
+        await _matching.WhenIdleForTesting();
+
+        Assert.IsType<NoContentResult>(reset);
+        var report = Assert.IsType<ListReport>(Assert.IsType<OkObjectResult>(controller.GetListReport(id).Result).Value);
+        Assert.Empty(report.Corrected);
+        Assert.False(report.CorrectionsDamaged);
+        Assert.False(_store.HasDamagedFile());
+        Assert.IsType<NoContentResult>(controller.SetListCorrection(id, new ListCorrectionRequest { Key = key, NoMatch = true }));
+        Assert.IsType<NotFoundResult>(controller.ResetListCorrections(Guid.NewGuid()));
+    }
+
+    [Fact]
+    public async Task UploadList_BeyondTheLargestNumberOfLists_IsRefused_AndADeletedListFreesItsPlace()
+    {
+        var bytes = Encoding.UTF8.GetBytes("Title,Year\r\nWings,1927\r\n");
+        var document = ListCsvReader.Read(bytes).Document!;
+        var first = _store.Create("First", bytes, document)!.Id;
+        for (var i = 1; i < ImportedListStore.MaxLists; i++)
+        {
+            Assert.NotNull(_store.Create("List " + i, bytes, document));
+        }
+
+        var refused = await Controller(bytes).UploadList(null, CancellationToken.None);
+        Assert.True(_store.MarkDeleted(first));
+        var accepted = await Controller(bytes).UploadList(null, CancellationToken.None);
+
+        Assert.Equal(new ImportedListError("TooManyLists"), Assert.IsType<ConflictObjectResult>(refused.Result).Value);
+        Assert.Equal(StatusCodes.Status201Created, Assert.IsType<ObjectResult>(accepted.Result).StatusCode);
     }
 
     [Fact]

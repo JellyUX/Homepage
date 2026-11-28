@@ -104,6 +104,14 @@ public sealed class ListReport
 
     /// <summary>Gets or sets the entries matched through a TMDb search.</summary>
     public IReadOnlyList<ListEntryMatch> MatchedByTmdb { get; set; } = [];
+
+    /// <summary>Gets or sets the entries an administrator corrected: pinned to a title, or kept without a match.</summary>
+    public IReadOnlyList<ListEntryMatch> Corrected { get; set; } = [];
+
+    /// <summary>Gives the figures of the report without its entries.</summary>
+    /// <returns>The summary.</returns>
+    public ListMatchingSummary Summarize() =>
+        new(State, Total, Found, NotFound.Count, Ambiguous.Count, MatchedByTmdb.Count, TmdbState, CorrectionsDamaged);
 }
 
 /// <summary>A correction sent by the administrator.</summary>
