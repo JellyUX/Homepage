@@ -7,8 +7,6 @@ import {
     findUntrackedMarkers,
     countTodoReferences,
     checkTodoReferences,
-    countConditionalSites,
-    checkConditionalSites,
     measureComplexity,
     checkComplexity,
     checkTargetAbi,
@@ -163,32 +161,6 @@ describe('roadmap references (PROC-07.d)', () => {
     });
 });
 
-describe('conditional compilation ratchet (D-01.b)', () => {
-    it('counts the #if lines of the product sources only', () => {
-        const files = [
-            ['src/Jellyfin.Plugin.JuxHomepage/A.cs', '#if JELLYFIN_12\nvar a = 1;\n#else\nvar a = 2;\n#endif'],
-            ['src/Jellyfin.Plugin.JuxHomepage/B.cs', '    #if DEBUG\r\n    #endif\r\n// #if in a comment'],
-            ['src/Jellyfin.Plugin.JuxHomepage.Tests/C.cs', '#if JELLYFIN_12\n#endif'],
-            ['src/Jellyfin.Plugin.JuxHomepage/Web/x.js', '#if'],
-            ['src/Jellyfin.Plugin.JuxHomepage/C.cs', '#if A\n#elif B\n#endif\n# if C\n#endif\n/// #if in a doc comment\nvar s = "#if";']
-        ];
-        expect(countConditionalSites(files)).toBe(5);
-    });
-
-    it('fails on a rise without the budget, on a drop the budget does not record, and above 10 sites', () => {
-        expect(checkConditionalSites(1, { productSites: 1 })).toEqual([]);
-        expect(checkConditionalSites(2, { productSites: 1 })).toEqual([
-            '2 #if sites in the plugin sources, 1 allowed by ci/conditional-compilation-budget.json: raise the budget with a Budget: trailer.'
-        ]);
-        expect(checkConditionalSites(0, { productSites: 1 })).toEqual([
-            '0 #if sites in the plugin sources, 1 in ci/conditional-compilation-budget.json: lower the budget to 0 in this commit.'
-        ]);
-        expect(checkConditionalSites(11, { productSites: 11 })).toEqual([
-            '11 #if sites in the plugin sources, more than 10: review the dual-build decision (D-01) before adding more.'
-        ]);
-    });
-});
-
 describe('complexity ratchet (QUAL-01.c)', () => {
     it('measures the longest function and the highest cyclomatic complexity, nested functions apart', () => {
         const code = [
@@ -239,18 +211,15 @@ describe('findBannedFonts', () => {
 
 describe('checkTargetAbi', () => {
     const manifest = (versions) => JSON.stringify([{ versions }]);
-    const lines = [
-        { name: '10.11', sdk: '10.11.9', framework: 'net9.0', targetAbi: '10.11.9.0', versionSuffix: '10' },
-        { name: '12', sdk: '12.0.0', framework: 'net10.0', targetAbi: '12.0.0.0', versionSuffix: '12' }
-    ];
+    const lines = [{ name: '12', sdk: '12.0.0', framework: 'net10.0', targetAbi: '12.0.0.0', versionSuffix: '12' }];
     const ok = {
-        buildYaml: 'targetAbi: "10.11.9.0"\nframework: "net9.0"\n',
+        buildYaml: 'targetAbi: "12.0.0.0"\nframework: "net10.0"\n',
         manifest: manifest([{ version: '2.3.0.0', targetAbi: '10.11.0.0' }, { version: '2.4.0.0', targetAbi: '10.11.9.0' }, { version: '2.18.0.12', targetAbi: '12.0.0.0' }]),
-        csproj: `<JellyfinVersion Condition="'$(JellyfinVersion)' == ''">10.11.9</JellyfinVersion>`,
+        csproj: `<JellyfinVersion Condition="'$(JellyfinVersion)' == ''">12.0.0</JellyfinVersion>`,
         lines
     };
 
-    it('passes when the lines, build.yaml, the manifest and the SDK version agree', () => {
+    it('passes when the line, build.yaml, the manifest and the SDK version agree', () => {
         expect(checkTargetAbi(ok)).toEqual([]);
     });
 
@@ -260,63 +229,77 @@ describe('checkTargetAbi', () => {
     });
 
     it('fails when the plugin compiles against a newer SDK than targetAbi', () => {
-        expect(checkTargetAbi({ ...ok, csproj: `<JellyfinVersion Condition="'$(JellyfinVersion)' == ''">10.11.10</JellyfinVersion>` })).toHaveLength(1);
-        expect(checkTargetAbi({ ...ok, lines: [lines[0], { ...lines[1], sdk: '12.4.0' }] })).toEqual([
+        expect(checkTargetAbi({ ...ok, csproj: `<JellyfinVersion Condition="'$(JellyfinVersion)' == ''">12.4.0</JellyfinVersion>` })).toHaveLength(1);
+        expect(checkTargetAbi({ ...ok, lines: [{ ...lines[0], sdk: '12.4.0' }] })).toContain(
             'Jellyfin line 12 compiles against 12.4.0 but declares targetAbi 12.0.0.0.'
-        ]);
+        );
     });
 
-    it('keeps the 10.11.9.0 floor GetUsers needs and the targetAbi of each line in the manifest (R11)', () => {
-        const lowered = [{ ...lines[0], sdk: '10.11.8', targetAbi: '10.11.8.0' }, lines[1]];
+    it('keeps the 10.11.9.0 floor GetUsers needs and the targetAbi of the line in the manifest (R11)', () => {
         expect(checkTargetAbi({
             ...ok,
-            lines: lowered,
-            buildYaml: 'targetAbi: "10.11.8.0"\nframework: "net9.0"\n',
+            lines: [{ ...lines[0], sdk: '10.11.8', targetAbi: '10.11.8.0' }],
+            manifest: manifest([{ version: '2.4.0.0', targetAbi: '10.11.9.0' }]),
+            buildYaml: 'targetAbi: "10.11.8.0"\nframework: "net10.0"\n',
             csproj: `<JellyfinVersion Condition="'$(JellyfinVersion)' == ''">10.11.8</JellyfinVersion>`
-        })).toEqual(['Jellyfin line 10.11 declares targetAbi 10.11.8.0, below the 10.11.9.0 the plugin needs (IUserManager.GetUsers).']);
+        })).toEqual(['Jellyfin line 12 declares targetAbi 10.11.8.0, below the 10.11.9.0 the plugin needs (IUserManager.GetUsers).']);
         expect(checkTargetAbi({ ...ok, manifest: manifest([{ version: '2.18.0.12', targetAbi: '10.11.9.0' }]) })).toEqual([
             'manifest.json 2.18.0.12 declares targetAbi 10.11.9.0, its Jellyfin line 12 declares 12.0.0.0.'
         ]);
+        // Entries of the former 10.11 line (X.Y.Z.10) and of the releases before the 4th component (X.Y.Z.0).
         expect(checkTargetAbi({ ...ok, manifest: manifest([{ version: '2.18.0.10', targetAbi: '10.11.9.0' }, { version: '2.17.3.0', targetAbi: '10.11.9.0' }]) })).toEqual([]);
     });
 
-    it('fails when build.yaml is not the default line or a line names the wrong framework', () => {
-        expect(checkTargetAbi({ ...ok, buildYaml: 'targetAbi: "12.0.0.0"\nframework: "net10.0"\n' })).toHaveLength(2);
-        expect(checkTargetAbi({ ...ok, lines: [lines[0], { ...lines[1], framework: 'net9.0' }] })).toHaveLength(1);
+    it('fails when build.yaml is not the line or the line names another framework than the .csproj', () => {
+        expect(checkTargetAbi({ ...ok, buildYaml: 'targetAbi: "10.11.9.0"\nframework: "net9.0"\n' })).toHaveLength(2);
+        expect(checkTargetAbi({ ...ok, lines: [{ ...lines[0], framework: 'net9.0' }] })).toContain(
+            'Jellyfin line 12 declares net9.0, the .csproj builds 12.0.0 as net10.0.'
+        );
         expect(checkTargetAbi({ ...ok, lines: [] })).toHaveLength(1);
     });
 
-    // One line per Jellyfin binary (D-01): build.yaml and the .csproj default describe the first line, and
-    // the .csproj picks the framework of each line from its SDK version.
-    it('holds for the Jellyfin lines of the repository (D-01.a)', () => {
+    // One Jellyfin line, one binary: build.yaml and the default of both .csproj describe it.
+    it('holds for the Jellyfin line of the repository', () => {
         const buildYaml = readFileSync('build.yaml', 'utf8');
         const csproj = readFileSync('src/Jellyfin.Plugin.JuxHomepage/Jellyfin.Plugin.JuxHomepage.csproj', 'utf8');
+        const testsCsproj = readFileSync('src/Jellyfin.Plugin.JuxHomepage.Tests/Jellyfin.Plugin.JuxHomepage.Tests.csproj', 'utf8');
         const repoLines = JSON.parse(readFileSync('ci/jellyfin-lines.json', 'utf8')).lines;
 
-        expect(repoLines.map((line) => line.name)).toEqual(['10.11', '12']);
+        expect(repoLines.map((line) => line.name)).toEqual(['12']);
         expect(buildYaml.match(/^targetAbi:/gm)).toHaveLength(1);
-        expect(csproj.match(/<JellyfinVersion Condition=/g)).toHaveLength(1);
-        expect(csproj).toContain(`<TargetFramework Condition="$(JellyfinVersion.StartsWith('10.'))">net9.0</TargetFramework>`);
-        expect(csproj).toContain(`<TargetFramework Condition="!$(JellyfinVersion.StartsWith('10.'))">net10.0</TargetFramework>`);
+        for (const project of [csproj, testsCsproj]) {
+            expect(project.match(/<JellyfinVersion Condition=/g)).toHaveLength(1);
+            expect(project).toContain(`">${repoLines[0].sdk}</JellyfinVersion>`);
+            expect(project.match(/<TargetFramework\b[^>]*>[^<]+</g)).toEqual([`<TargetFramework>${repoLines[0].framework}<`]);
+            expect(project).not.toContain('DefineConstants');
+        }
         expect(checkTargetAbi({ buildYaml, manifest: readFileSync('manifest.json', 'utf8'), csproj, lines: repoLines })).toEqual([]);
     });
 
-    // COMPAT-06: each line is built against its newest validated server and drift-checked with its own SDK.
-    it('builds and drift-checks every Jellyfin line in CI (COMPAT-06)', () => {
+    // COMPAT-06: the line is built against its newest validated server and drift-checked on that server's bundle.
+    it('builds, tests and drift-checks the Jellyfin line in CI (COMPAT-06)', () => {
         const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
-        const job = (name) => new RegExp(`\\n {2}${name}:[\\s\\S]*?(?=\\r?\\n {2}[\\w-]+:\\r?\\n|$)`).exec(ci)[0];
-        for (const line of JSON.parse(readFileSync('ci/jellyfin-lines.json', 'utf8')).lines) {
-            expect(job('build-newest-abi')).toContain(`jellyfin: '${line.newest}'`);
-            expect(job('drift')).toContain(`sdk: '${line.sdk}'`);
-            // The image of the newest server, or its dated tag (Jellyfin 12 images have no patch tag).
-            const image = line.newest.replace(/\.0$/, '').replace(/\./g, '\\.');
-            expect(job('drift')).toMatch(new RegExp(`image: '${image}(\\.\\d{8}-\\d{6})?'`));
-        }
-        expect(job('build-test-12')).toContain('-p:JellyfinVersion=12.0.0');
-        expect(job('commits')).toContain('-p:JellyfinVersion=12.0.0');
-        // The weekly drift leaves out the same tests as the drift job (R11).
-        const filters = (text) => [...text.matchAll(/^\s*filter: (.+?)\r?$/gm)].map((m) => m[1]).sort();
-        expect(filters(readFileSync('.github/workflows/drift-weekly.yml', 'utf8'))).toEqual(filters(job('drift')));
+        const weekly = readFileSync('.github/workflows/drift-weekly.yml', 'utf8');
+        const job = (name) => new RegExp(`\\n {2}${name}:[\\s\\S]*?(?=\\r?\\n {2}[\\w-]+:\\r?\\n|$)`).exec(ci)?.[0] ?? '';
+        const [line] = JSON.parse(readFileSync('ci/jellyfin-lines.json', 'utf8')).lines;
+
+        expect(job('build-newest-abi')).toContain(`-p:JellyfinVersion=${line.newest}`);
+        // The image of the newest server, by its dated tag (Jellyfin 12 images have no patch tag).
+        const image = line.newest.replace(/\.0$/, '').replace(/\./g, '\\.');
+        expect(ci).toMatch(new RegExp(`JELLYFIN_IMAGE: jellyfin/jellyfin:${image}\\.\\d{8}-\\d{6}\\r?\\n`));
+        expect(job('e2e')).toContain('--image "$JELLYFIN_IMAGE"');
+        expect(job('drift')).toContain('docker create --name jf-drift-extract "$JELLYFIN_IMAGE"');
+        // Every job builds the line on its framework: no other .NET, no second build.
+        const dotnet = `dotnet-version: ${line.framework.replace('net', '').replace(/\.0$/, '')}.0.x`;
+        expect(new Set(ci.match(/dotnet-version: .*/g))).toEqual(new Set([dotnet]));
+        expect(ci).not.toContain('build-test-12');
+        expect(ci.match(/-p:JellyfinVersion=\S+/g)).toEqual([`-p:JellyfinVersion=${line.newest}`]);
+        expect(weekly).toMatch(new RegExp(`JELLYFIN_IMAGE: jellyfin/jellyfin:${line.name}\\r?\\n`));
+        expect(new Set(weekly.match(/dotnet-version: .*/g))).toEqual(new Set([dotnet]));
+        // The weekly drift runs the same tests as the drift job (R11).
+        const filter = '--filter "Category=RequiresDocker"';
+        expect(job('drift')).toContain(filter);
+        expect(weekly).toContain(filter);
     });
 });
 

@@ -2,7 +2,7 @@
 // plugin built from this checkout, File Transformation, a tiny synthetic library, an admin and a
 // user restricted to the movie library. Run from the repository root, after a Release build, or with
 // the jprm archive a release publishes (--plugin-zip, what the CI installs):
-//   node e2e/setup.mjs up [--image jellyfin/jellyfin:10.11.11] [--port 8098] [--plugin-zip <archive.zip>]
+//   node e2e/setup.mjs up [--image jellyfin/jellyfin:12.4] [--port 8098] [--plugin-zip <archive.zip>]
 //   node e2e/setup.mjs base-url /jf     (sets a BaseUrl and restarts the server)
 //   node e2e/setup.mjs load-config <plugin configuration .xml>   (replaces it and restarts the server)
 //   node e2e/setup.mjs down
@@ -17,12 +17,11 @@ import { inflateRawSync } from 'node:zlib';
 const CONTAINER = 'jux-e2e';
 const WORK = path.resolve('e2e/.work');
 const ENV_FILE = path.join(WORK, 'env.json');
-// The local Release build of each Jellyfin line (net9.0 for 10.11, net10.0 for 12, ci/jellyfin-lines.json).
-const pluginDll = (serverVersion) => path.resolve(
-    `src/Jellyfin.Plugin.JuxHomepage/bin/Release/${serverVersion.startsWith('12') ? 'net10.0' : 'net9.0'}/Jellyfin.Plugin.JuxHomepage.dll`);
+// The local Release build (ci/jellyfin-lines.json "framework").
+const PLUGIN_DLL = path.resolve('src/Jellyfin.Plugin.JuxHomepage/bin/Release/net10.0/Jellyfin.Plugin.JuxHomepage.dll');
 
-// File Transformation, the build matching each supported server version: 3.0.0.0 on 10.11, 3.0.3.0 on 12
-// (the first release with a 12.3 and a 12.4 build).
+// File Transformation, the build matching each validated server version, by <major>.<minor>: 3.0.3.0 is
+// the first release with a 12.3 and a 12.4 build.
 const FILE_TRANSFORMATION = {
     '12.4': {
         url: 'https://github.com/IAmParadox27/jellyfin-plugin-file-transformation/releases/download/3.0.3.0/Release-12.4.0.zip',
@@ -31,18 +30,6 @@ const FILE_TRANSFORMATION = {
     '12.3': {
         url: 'https://github.com/IAmParadox27/jellyfin-plugin-file-transformation/releases/download/3.0.3.0/Release-12.3.0.zip',
         sha256: 'f872c2cf5cac1f645d74b38611d5c9533ca367747be66deadfe4835b02342e02'
-    },
-    '10.11.11': {
-        url: 'https://github.com/IAmParadox27/jellyfin-plugin-file-transformation/releases/download/3.0.0.0/Release-10.11.11.zip',
-        sha256: '53c6355627bef47fdea2e1237e0087fbdab065889137f7aacb5470899fed1937'
-    },
-    '10.11.10': {
-        url: 'https://github.com/IAmParadox27/jellyfin-plugin-file-transformation/releases/download/3.0.0.0/Release-10.11.10.zip',
-        sha256: '243f047ae21329eaf8833d975ffffb6917cbf68997dd5e5af190237403e87f4a'
-    },
-    '10.11.9': {
-        url: 'https://github.com/IAmParadox27/jellyfin-plugin-file-transformation/releases/download/3.0.0.0/Release-10.11.9.zip',
-        sha256: '8c05571c8d0761803eb1326d02c35c944191c8161cf373f2904c6977f1006295'
     }
 };
 
@@ -144,9 +131,8 @@ function unzip(buffer, dest) {
 }
 
 async function installFileTransformation(serverVersion, pluginsDir) {
-    // A Jellyfin 12 image tag is <major>.<minor> or <major>.<minor>.<build date>, without a patch number.
-    const source = FILE_TRANSFORMATION[serverVersion]
-        ?? (serverVersion.startsWith('12.') ? FILE_TRANSFORMATION[serverVersion.split('.').slice(0, 2).join('.')] : undefined);
+    // A Jellyfin image tag is <major>.<minor> or <major>.<minor>.<build date>, without a patch number.
+    const source = FILE_TRANSFORMATION[serverVersion.split('.').slice(0, 2).join('.')];
     if (!source) {
         throw new Error(`No pinned File Transformation build for Jellyfin ${serverVersion}.`);
     }
@@ -216,16 +202,15 @@ function libraryOptions() {
 }
 
 async function up() {
-    const image = arg('--image', 'jellyfin/jellyfin:10.11.11');
+    const image = arg('--image', 'jellyfin/jellyfin:12.4');
     const port = arg('--port', '8098');
     const serverVersion = image.split(':')[1];
     const pluginZip = arg('--plugin-zip', '');
     if (pluginZip && !existsSync(pluginZip)) {
         throw new Error(`Plugin archive not found: ${pluginZip}.`);
     }
-    const dll = pluginDll(serverVersion);
-    if (!pluginZip && !existsSync(dll)) {
-        throw new Error(`Build the plugin first (dotnet build -c Release, -p:JellyfinVersion=12.0.0 for Jellyfin 12): ${dll} is missing.`);
+    if (!pluginZip && !existsSync(PLUGIN_DLL)) {
+        throw new Error(`Build the plugin first (dotnet build -c Release): ${PLUGIN_DLL} is missing.`);
     }
 
     down();
@@ -235,7 +220,7 @@ async function up() {
     if (pluginZip) {
         unzip(readFileSync(pluginZip), juxDir);
     } else {
-        copyFileSync(dll, path.join(juxDir, path.basename(dll)));
+        copyFileSync(PLUGIN_DLL, path.join(juxDir, path.basename(PLUGIN_DLL)));
     }
     await installFileTransformation(serverVersion, pluginsDir);
     writeLibrary(image);

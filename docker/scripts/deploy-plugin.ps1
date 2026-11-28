@@ -10,7 +10,7 @@ $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $dockerDir = Split-Path -Parent $scriptDir
 $repoRoot = Split-Path -Parent $dockerDir
 $pluginsDir = Join-Path $dockerDir "plugins"
-$buildOutputDir = Join-Path $repoRoot "src\$PluginName\bin\$Configuration\net9.0"
+$buildOutputDir = Join-Path $repoRoot "src\$PluginName\bin\$Configuration\net10.0"
 
 # Jellyfin loads the plugin from the "<Name>_<Version>" folder created by the catalog install
 # (it holds meta.json). Deploying anywhere else leaves a second, competing copy of the plugin.

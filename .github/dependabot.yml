@@ -19,9 +19,10 @@ updates:
       include: "scope"
     ignore:
       - dependency-name: "Jellyfin.*"
-      # Jellyfin 10.11 runs on .NET 9 and ships the 9.x shared libraries: a 10.x Microsoft.Extensions
-      # package makes the plugin fail to load (Microsoft.Extensions.DependencyInjection.Abstractions
-      # 10.0.0.0 not found). Major updates wait for the targeted Jellyfin to move to .NET 10.
+      # A server ships the shared libraries of its own .NET: a Microsoft.Extensions package of a newer
+      # major makes the plugin fail to load (seen on Jellyfin 10.11, .NET 9, with a 10.x package:
+      # Microsoft.Extensions.DependencyInjection.Abstractions 10.0.0.0 not found). Jellyfin 12 runs on
+      # .NET 10: a major update is made by hand, never past the .NET of the declared minimum server.
       - dependency-name: "Microsoft.Extensions.*"
         update-types: ["version-update:semver-major"]
 

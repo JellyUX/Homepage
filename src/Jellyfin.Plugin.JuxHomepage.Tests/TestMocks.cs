@@ -46,9 +46,9 @@ internal static class TestMocks
 
     /// <summary>
     /// Sets up GetBaseItemDtos for any arguments to return <paramref name="project"/> applied to the
-    /// items and options. Jellyfin 12 adds a fifth parameter (<c>bool skipVisibilityCheck</c>), and a
-    /// Moq setup must match the arity of the compiled signature, so this is the one place that knows
-    /// both shapes.
+    /// items and options. A Moq setup must match the arity of the compiled signature (five parameters
+    /// since Jellyfin 12, the last one <c>bool skipVisibilityCheck</c>), so this is the one place that
+    /// knows its shape.
     /// </summary>
     /// <param name="mock">The IDtoService mock to set up.</param>
     /// <param name="project">Builds the returned DTOs from the items and options passed in.</param>
@@ -56,7 +56,6 @@ internal static class TestMocks
         this Mock<IDtoService> mock,
         Func<IReadOnlyList<BaseItem>, DtoOptions, IReadOnlyList<BaseItemDto>> project)
     {
-#if JELLYFIN_12
         mock.Setup(m => m.GetBaseItemDtos(
                 It.IsAny<IReadOnlyList<BaseItem>>(),
                 It.IsAny<DtoOptions>(),
@@ -64,14 +63,6 @@ internal static class TestMocks
                 It.IsAny<BaseItem>(),
                 It.IsAny<bool>()))
             .Returns((IReadOnlyList<BaseItem> items, DtoOptions options, User _, BaseItem _, bool _) => project(items, options));
-#else
-        mock.Setup(m => m.GetBaseItemDtos(
-                It.IsAny<IReadOnlyList<BaseItem>>(),
-                It.IsAny<DtoOptions>(),
-                It.IsAny<User>(),
-                It.IsAny<BaseItem>()))
-            .Returns((IReadOnlyList<BaseItem> items, DtoOptions options, User _, BaseItem _) => project(items, options));
-#endif
     }
 
     /// <summary>

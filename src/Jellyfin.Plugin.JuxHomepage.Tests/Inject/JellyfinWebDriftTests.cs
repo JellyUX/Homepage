@@ -12,8 +12,8 @@ namespace Jellyfin.Plugin.JuxHomepage.Tests.Inject;
 // (TransformationPatches.FindLoadSectionsChunks/TryPatchLoadSections/CheckHomeHtmlChunks) instead of
 // re-implementing the detection, and checks every native token of Web/jux-native-selectors.json.
 //
-// Needs the web client extracted from the target image (jellyfin/jellyfin:10.11.11, the version the
-// hook constant is validated for): tagged so the normal `dotnet test` run skips it; the "drift" job of
+// Needs the web client extracted from the target image (the newest validated Jellyfin 12 server, the
+// version the hook constant is validated for): tagged so the normal `dotnet test` run skips it; the "drift" job of
 // ci.yml extracts the bundle, sets JELLYFIN_WEB_EXTRACT_PATH and runs it as part of the release gate.
 [Trait("Category", "RequiresDocker")]
 public sealed class JellyfinWebDriftTests
@@ -69,27 +69,11 @@ public sealed class JellyfinWebDriftTests
     private static JsonDocument Inventory() => JsonDocument.Parse(File.ReadAllText(
         Path.Combine(RepoPaths.Root(), "src", "Jellyfin.Plugin.JuxHomepage", "Web", "jux-native-selectors.json")));
 
-    // The Jellyfin line this build targets, as ci/jellyfin-lines.json names it: the drift job checks the
-    // bundle of the newest server of that line.
-#if JELLYFIN_12
-    private const string Line = "12";
-#else
-    private const string Line = "10.11";
-#endif
-
-    // The entries of one inventory list shared by every line, then those of this build's line only.
-    private static IEnumerable<JsonElement> Entries(JsonDocument inventory, string key)
-    {
-        IEnumerable<JsonElement> shared = inventory.RootElement.TryGetProperty(key, out var list)
+    // The entries of one inventory list, none when the inventory has no such list.
+    private static IEnumerable<JsonElement> Entries(JsonDocument inventory, string key) =>
+        inventory.RootElement.TryGetProperty(key, out var list)
             ? list.EnumerateArray()
             : Enumerable.Empty<JsonElement>();
-        IEnumerable<JsonElement> own = inventory.RootElement.TryGetProperty("lines", out var lines)
-            && lines.TryGetProperty(Line, out var line)
-            && line.TryGetProperty(key, out var lineList)
-                ? lineList.EnumerateArray()
-                : Enumerable.Empty<JsonElement>();
-        return shared.Concat(own);
-    }
 
     [Fact]
     public void EveryInventoriedNativeToken_AppearsInTheTargetBundle()

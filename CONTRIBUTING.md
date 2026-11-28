@@ -6,7 +6,7 @@ Thank you for your interest in contributing. This document covers the developmen
 
 ## Development Prerequisites
 
-- [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0) (x64)
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (x64)
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/)
 - Git
 
@@ -212,9 +212,8 @@ Each change goes through these steps, in order:
    A..B` replays another range). A push runs the CI only: when its commits call for a release
    (`feat:`, `fix:`, `perf:`, a revert or a breaking change: `.releaserc.json` and the commit analyzer
    defaults), the `release` job waits for an approval of the `release` environment, given once the
-   bench run passed, then publishes the two jprm archives the CI built and tested, one per Jellyfin line of
-   `ci/jellyfin-lines.json`: `X.Y.Z.10` (10.11, the one the E2E installs) and `X.Y.Z.12` (Jellyfin 12), same
-   semver, one manifest entry each (`ci/plugin-package.mjs`). Approve
+   bench run passed, then publishes the jprm archive the CI built and the E2E installed: `X.Y.Z.12`, the
+   4th component naming the Jellyfin line of `ci/jellyfin-lines.json` (`ci/plugin-package.mjs`). Approve
    the newest run: an older one publishes nothing (semantic-release skips a commit behind `main`), its
    commits ship with the newer run. After a release,
    `git pull --rebase` the `chore(release)` commit before the next push. Each commit of a push must
@@ -243,7 +242,7 @@ A change is done when:
 
 JellyUX splices its home sections into a minified Jellyfin Web chunk. The splice reads the cardBuilder
 module the way the chunk does: the single `X.Y.getCardsHtml` access of the module that defines
-`,loadSections:` (`u.default` on 10.11, `p.Ay` on 12.3 and 12.4), detected at patch time by
+`,loadSections:` (`p.Ay` on 12.3 and 12.4), detected at patch time by
 `CardBuilderAccess` in `Inject/TransformationPatches.cs`; without exactly one such access, bound to a
 webpack require in that module, the home page stays native. Every native class,
 id, attribute and custom element the client scripts use is listed in `Web/jux-native-selectors.json`,
@@ -254,17 +253,13 @@ Any Jellyfin Web build can rename them, so run this procedure after every Jellyf
 1. **Drift checks**: extract `/jellyfin/jellyfin-web` from the new image (as the `drift` job of
    `.github/workflows/ci.yml` does), set `JELLYFIN_WEB_EXTRACT_PATH` to it and run
    `dotnet test --filter "Category=RequiresDocker"` (`JellyfinWebDriftTests`: loadSections splice,
-   home-html anchor, every token, carrier and attribute value of `Web/jux-native-selectors.json`), with
-   `-p:JellyfinVersion=12.0.0` for a Jellyfin 12 image. The `drift` job runs them on the newest
-   validated server of each line (`ci/jellyfin-lines.json` `newest`), each against the shared tokens
-   plus those of its own line (`lines` of `Web/jux-native-selectors.json`). The `.github/workflows/drift-weekly.yml`
-   workflow runs them every Monday on the newest 10.11 and 12 images: a red run there is the signal to
-   start this procedure.
+   home-html anchor, every token, carrier and attribute value of `Web/jux-native-selectors.json`). The
+   `drift` job runs them on the newest validated server (the image named at the top of `ci.yml`,
+   `ci/jellyfin-lines.json` `newest`). The `.github/workflows/drift-weekly.yml` workflow runs them every
+   Monday on the newest Jellyfin 12 image: a red run there is the signal to start this procedure.
 2. **E2E suite**: `node e2e/setup.mjs up --image jellyfin/jellyfin:<version>`, then
-   `npx playwright test -c e2e`. A Jellyfin 12 image takes the net10.0 build
-   (`dotnet build -c Release -p:JellyfinVersion=12.0.0`) and a File Transformation build pinned in
-   `e2e/setup.mjs` for that version; the tests of the parts not ported to the Jellyfin 12 client are
-   skipped there, each with its cause (`e2e/helpers.mjs`).
+   `npx playwright test -c e2e`. The image takes the local Release build (`dotnet build -c Release`) and
+   the File Transformation build pinned in `e2e/setup.mjs` for its `<major>.<minor>`.
 3. **Server log**: bump the image in `docker/docker-compose.yml`, run
    `docker compose -f docker/docker-compose.yml up -d`, and read the log after the restart. It must show
    `Found loadSections chunk: {FileName}.`, then `Registered loadSections chunk transformation for
@@ -278,8 +273,8 @@ Any Jellyfin Web build can rename them, so run this procedure after every Jellyf
    different ones, or an `X` bound otherwise, give `HookNotFound`. Adapt `CardBuilderAccess` in `Inject/TransformationPatches.cs` to the new
    shape, with a `TransformationPatchesTests` case cut from the new chunk.
 5. **Missing native token, moved carrier or attribute value**: adapt the script that uses it, then
-   `Web/jux-native-selectors.json` (`test/native-selectors.test.js` fails until both agree). Raise the E2E matrix, the `drift` and
-   `build-newest-abi` jobs and the line's `newest` in `ci/jellyfin-lines.json` to the new validated version.
+   `Web/jux-native-selectors.json` (`test/native-selectors.test.js` fails until both agree). Raise the image named at the top of `ci.yml` (E2E and
+   `drift` jobs), the `build-newest-abi` job and the line's `newest` in `ci/jellyfin-lines.json` to the new validated version.
 6. **Home page**: if the JellyUX sections do not render, check the browser console (prefix `[JellyUX]`)
    before suspecting the cardBuilder access. A drifted chunk shows "Jellyfin Web has changed:
    JellyUX went back to the native home screen" and never reloads the page; the cache message (CDN or

@@ -10,6 +10,12 @@ on:
 permissions:
   contents: read
 
+env:
+  # The newest validated server (ci/jellyfin-lines.json "newest"), the one the E2E runs on and whose web
+  # bundle the drift tests read. Jellyfin 12 images have no patch tag: the dated tag pins the 12.4 build
+  # (12.4 floats).
+  JELLYFIN_IMAGE: jellyfin/jellyfin:12.4.20261026-211555
+
 jobs:
   build-test:
     name: Build & Test
@@ -22,7 +28,7 @@ jobs:
 
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
-          dotnet-version: 9.0.x
+          dotnet-version: 10.0.x
 
       - name: Restore
         run: dotnet restore
@@ -56,10 +62,8 @@ jobs:
           path: coverage
           retention-days: 14
 
-  # The Jellyfin 12 line (ci/jellyfin-lines.json): the full xUnit suite against its declared minimum SDK,
-  # on .NET 10. Coverage and Vitest run once, in build-test.
-  build-test-12:
-    name: Build & Test (Jellyfin 12)
+  build-newest-abi:
+    name: Build against the newest validated Jellyfin
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,38 +72,10 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      - name: Restore
-        run: dotnet restore -p:JellyfinVersion=12.0.0
-
-      - name: Build
-        run: dotnet build --configuration Release --no-restore -p:JellyfinVersion=12.0.0
-
-      - name: Test
-        run: dotnet test --no-build --configuration Release -p:JellyfinVersion=12.0.0 --filter "Category!=RequiresDocker"
-
-  build-newest-abi:
-    name: Build against the newest validated Jellyfin ${{ matrix.jellyfin }}
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        # The newest validated server of each Jellyfin line (ci/jellyfin-lines.json "newest").
-        include:
-          - jellyfin: '10.11.11'
-            dotnet: 9.0.x
-          - jellyfin: '12.4.0'
-            dotnet: 10.0.x
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
-        with:
-          dotnet-version: ${{ matrix.dotnet }}
-
-      # The published builds target the declared minimum of each line (targetAbi); this one checks the
-      # code still compiles against the newest server the line is validated on.
-      - name: Build against Jellyfin ${{ matrix.jellyfin }}
-        run: dotnet build src/Jellyfin.Plugin.JuxHomepage/Jellyfin.Plugin.JuxHomepage.csproj --configuration Release -p:JellyfinVersion=${{ matrix.jellyfin }}
+      # The published build targets the declared minimum (targetAbi); this one checks the code still
+      # compiles against the newest server it is validated on (ci/jellyfin-lines.json "newest").
+      - name: Build against Jellyfin 12.4.0
+        run: dotnet build src/Jellyfin.Plugin.JuxHomepage/Jellyfin.Plugin.JuxHomepage.csproj --configuration Release -p:JellyfinVersion=12.4.0
 
   commits:
     name: Build every commit of the push
@@ -109,12 +85,9 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Each commit builds on both Jellyfin lines (ci/jellyfin-lines.json): .NET 9 for 10.11, .NET 10 for 12.
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
-          dotnet-version: |
-            9.0.x
-            10.0.x
+          dotnet-version: 10.0.x
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -137,17 +110,11 @@ jobs:
               npm ci --no-audit --no-fund >/dev/null
               LOCK=$(git rev-parse "$SHA:package-lock.json")
             fi
-            # The Jellyfin 12 line is held from the commit whose own CI tests it (its build-test-12 job): an
-            # earlier commit could not build it (the line and its red-first fixes came before).
-            BUILD_12="true"
-            if git show "$SHA:.github/workflows/ci.yml" | grep -q '^  build-test-12:'; then
-              BUILD_12="dotnet build --configuration Release -p:JellyfinVersion=12.0.0"
-            fi
-            if dotnet build --configuration Release && $BUILD_12 && npx vitest run; then
+            if dotnet build --configuration Release && npx vitest run; then
               echo "::endgroup::"
             else
               echo "::endgroup::"
-              echo "::error::$(git log -1 --format='%h %s' "$SHA") does not build on both Jellyfin lines or fails Vitest"
+              echo "::error::$(git log -1 --format='%h %s' "$SHA") does not build or fails Vitest"
               FAILED="$FAILED $SHA"
             fi
           done
@@ -199,12 +166,9 @@ jobs:
           # The release version is read from the v* tags and the commits since the last one.
           fetch-depth: 0
 
-      # One archive per Jellyfin line (ci/jellyfin-lines.json): .NET 9 for 10.11, .NET 10 for 12.
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
-          dotnet-version: |
-            9.0.x
-            10.0.x
+          dotnet-version: 10.0.x
 
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
@@ -218,8 +182,8 @@ jobs:
         run: npm ci
 
       # The version semantic-release gives this commit, or the last one when nothing is released: the
-      # E2E installs the 10.11 archive and the release job publishes both as they are (CONTRIBUTING.md
-      # "Change Checklist").
+      # E2E installs the archive and the release job publishes it as it is (CONTRIBUTING.md "Change
+      # Checklist").
       - name: Compute the release version
         id: version
         run: |
@@ -230,8 +194,9 @@ jobs:
       - name: Install JPRM
         run: pip install jprm
 
-      # jellyux-homepage_X.Y.Z.10.zip and _X.Y.Z.12.zip (D-02); the output lists "<zip>=<sha256>" per zip.
-      - name: Build the jprm archives
+      # jellyux-homepage_X.Y.Z.12.zip, the 4th component naming the Jellyfin line (D-02); the output lists
+      # "<zip>=<sha256>".
+      - name: Build the jprm archive
         id: archive
         run: |
           mkdir -p artifacts
@@ -247,22 +212,10 @@ jobs:
           retention-days: 14
 
   e2e:
-    name: End-to-end (Jellyfin ${{ matrix.jellyfin }})
+    name: End-to-end (Jellyfin 12.4)
     needs: [package]
+    # The newest validated server (JELLYFIN_IMAGE). The declared minimum 12.0 is compiled against, not run.
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        # 10.11: the declared minimum (build.yaml targetAbi) and the newest validated server; 12: the newest
-        # validated server only (ci/jellyfin-lines.json), each with the archive of its line (X.Y.Z.<line>).
-        include:
-          - jellyfin: '10.11.9'
-            line: '10'
-          - jellyfin: '10.11.11'
-            line: '10'
-          # Jellyfin 12 images have no patch tag: the dated tag pins the 12.4 build (12.4 floats).
-          - jellyfin: '12.4.20261026-211555'
-            line: '12'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -272,9 +225,8 @@ jobs:
           name: plugin-zip
           path: plugin-zip
 
-      # The archive of the leg's Jellyfin line (X.Y.Z.10 or X.Y.Z.12).
       - name: Show the installed archive
-        run: sha256sum plugin-zip/*.${{ matrix.line }}.zip
+        run: sha256sum plugin-zip/*.zip
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -304,7 +256,7 @@ jobs:
           fi
 
       - name: Start the Jellyfin bench
-        run: node e2e/setup.mjs up --image jellyfin/jellyfin:${{ matrix.jellyfin }} --plugin-zip "$(ls plugin-zip/*.${{ matrix.line }}.zip)"
+        run: node e2e/setup.mjs up --image "$JELLYFIN_IMAGE" --plugin-zip "$(ls plugin-zip/*.zip)"
 
       - name: Run the browser tests
         run: npx playwright test -c e2e --project root --project mobile
@@ -321,7 +273,7 @@ jobs:
       - name: Run the configuration upgrade browser test
         run: npx playwright test -c e2e --project legacy-config
 
-      # A build made for another Jellyfin line loads, then fails each section with one of these
+      # A build made for another Jellyfin version can load, then fail each section with one of these
       # exceptions (or fails to load against another MediaBrowser.* version), which the API turns into
       # an empty section (COMPAT-01): the suite above would not always see it.
       - name: Check the Jellyfin log for binary mismatches
@@ -339,7 +291,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: failure()
         with:
-          name: e2e-report-${{ matrix.jellyfin }}
+          name: e2e-report
           path: |
             e2e/.work/report
             e2e/.work/results
@@ -347,31 +299,19 @@ jobs:
           retention-days: 14
 
   drift:
-    name: Jellyfin Web drift (${{ matrix.image }})
+    name: Jellyfin Web drift (Jellyfin 12.4)
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        # The newest validated server of each Jellyfin line, with the SDK and the drift tests of that line.
-        include:
-          - image: '10.11.11'
-            sdk: '10.11.9'
-            dotnet: 9.0.x
-          # The dated tag of the 12.4 build: Jellyfin 12 images have no patch tag and 12.4 floats.
-          - image: '12.4.20261026-211555'
-            sdk: '12.0.0'
-            dotnet: 10.0.x
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
-          dotnet-version: ${{ matrix.dotnet }}
+          dotnet-version: 10.0.x
 
       # The bundle the loadSections splice and Web/jux-native-selectors.json are validated for.
-      - name: Extract jellyfin-web from jellyfin/jellyfin:${{ matrix.image }}
+      - name: Extract jellyfin-web from the newest validated image
         run: |
-          docker create --name jf-drift-extract jellyfin/jellyfin:${{ matrix.image }}
+          docker create --name jf-drift-extract "$JELLYFIN_IMAGE"
           WEB_DIR=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' jf-drift-extract | grep '^JELLYFIN_WEB_DIR=' | cut -d= -f2)
           docker cp "jf-drift-extract:$WEB_DIR" ./jellyfin-web-extract
           docker rm jf-drift-extract
@@ -379,15 +319,15 @@ jobs:
 
       - name: Restore & build
         run: |
-          dotnet restore -p:JellyfinVersion=${{ matrix.sdk }}
-          dotnet build --configuration Release --no-restore -p:JellyfinVersion=${{ matrix.sdk }}
+          dotnet restore
+          dotnet build --configuration Release --no-restore
 
       - name: Run the drift checks
-        run: dotnet test --no-build --configuration Release -p:JellyfinVersion=${{ matrix.sdk }} --filter "Category=RequiresDocker"
+        run: dotnet test --no-build --configuration Release --filter "Category=RequiresDocker"
 
   release:
     name: Release
-    needs: [build-test, build-test-12, build-newest-abi, commits, static, package, e2e, drift]
+    needs: [build-test, build-newest-abi, commits, static, package, e2e, drift]
     # Only a commit that calls for a release waits for the approval.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.package.outputs.release == 'true'
     runs-on: ubuntu-latest

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Called by `node ci/plugin-package.mjs build`, before `jprm plugin build` of each Jellyfin line. Patches the compiled assembly's
+Called by `node ci/plugin-package.mjs build`, before `jprm plugin build`. Patches the compiled assembly's
 own AssemblyVersion/FileVersion/Version to match the release version.
 
 Without this, the .csproj's hardcoded "0.1.0.0" ships in every release's DLL regardless of the
@@ -13,7 +13,7 @@ changed, every release's JS/CSS was served from browser cache indefinitely (up t
 timing -- confirmed live on jellyux-test (TODO_V3.md Phase 7 manual testing) as the root cause of
 several "the fix isn't working" reports that were actually stale cached JS.
 
-Usage: python3 .github/scripts/set-plugin-version.py <version>  (e.g. "2.18.0.10": the release
+Usage: python3 .github/scripts/set-plugin-version.py <version>  (e.g. "2.18.0.12": the release
 version and the Jellyfin line as 4th component, ci/jellyfin-lines.json versionSuffix)
 """
 import re

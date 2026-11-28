@@ -18,9 +18,10 @@ export const CONTEXTS = {
 // active banner slide. validateTarget() checks them on the target before a series (V6).
 export const SECTION_SEL = process.env.BENCH_SECTION_SEL || '.page:not(.hide) .homeSectionsContainer .verticalSection';
 export const CARD_SEL = process.env.BENCH_CARD_SEL || '.card:not(.jux-skeleton-card), .jux-featured-active .jux-featured-backdrop.jux-featured-loaded';
-// Chunk that defines loadSections in Jellyfin Web 10.11.10 and 10.11.11 (TransformationPatches.HookCardBuilder);
-// another bundle names it differently: set BENCH_LOADSECTIONS_CHUNK to its pattern.
-const LOADSECTIONS_CHUNK = process.env.BENCH_LOADSECTIONS_CHUNK || '/56213\\.[0-9a-f]+\\.chunk\\.js';
+// Chunk that defines loadSections in Jellyfin Web 12.3 and 12.4 (the one holding ",loadSections:",
+// TransformationPatches.FindLoadSectionsChunks); another bundle names it differently: set
+// BENCH_LOADSECTIONS_CHUNK to its pattern.
+const LOADSECTIONS_CHUNK = process.env.BENCH_LOADSECTIONS_CHUNK || '/65126\\.[0-9a-f]+\\.chunk\\.js';
 // KefinTweaks served from a local folder instead of jsDelivr (PROC-02.h): BENCH_KT_LOCAL=<folder holding the
 // files of the KefinTweaks repository at the version measured>.
 const KT_CDN = /^https:\/\/cdn\.jsdelivr\.net\/gh\/ranaldsgift\/KefinTweaks@[^/]+\/(.+?)(\?.*)?$/;

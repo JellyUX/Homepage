@@ -115,10 +115,8 @@ export function adminPageTokens() {
     return new Set([...tokens].filter((t) => !ownIds.has(t) && !ownAttributes.has(t)));
 }
 
-// The lists shared by every Jellyfin line, then those of each line (lines), which the drift test checks
-// against that line's bundle only: a script may read a token one line has and the other lacks.
 function inventoryLists(inventory, key) {
-    return [inventory[key] ?? [], ...Object.values(inventory.lines ?? {}).map((line) => line[key] ?? [])].flat();
+    return inventory[key] ?? [];
 }
 
 function inventoryTokens() {
@@ -193,16 +191,6 @@ describe('Web/jux-native-selectors.json', () => {
             expect(c.evidence).toContain(`"${component}"`);
             expect(c.evidence.toLowerCase()).toContain(`"${slot.toLowerCase()}"`);
         });
-    });
-
-    it('keys the tokens of one line by the line names of ci/jellyfin-lines.json, as the drift test reads them', () => {
-        const inventory = JSON.parse(readFileSync(INVENTORY, 'utf8'));
-        const names = JSON.parse(readFileSync('ci/jellyfin-lines.json', 'utf8')).lines.map((line) => line.name).sort();
-        const drift = readFileSync('src/Jellyfin.Plugin.JuxHomepage.Tests/Inject/JellyfinWebDriftTests.cs', 'utf8');
-        const driftLines = [...drift.matchAll(/const string Line = "([^"]+)";/g)].map((m) => m[1]).sort();
-
-        expect(Object.keys(inventory.lines).sort()).toEqual(names);
-        expect(driftLines).toEqual(names);
     });
 
     it('names the element of every document-level class the scripts read, the splice fragment included (FIAB-05)', () => {

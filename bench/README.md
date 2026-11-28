@@ -28,7 +28,7 @@ into one working volume per bench before each series. A copy is proved equal to 
 
 | Command | Does |
 |---|---|
-| `node bench/volume-template.mjs create --from <config folder> --name <volume> --image jellyfin/jellyfin:10.11.11` | copies a Jellyfin `/config` (without `log/` and `plugins/`), opens it once with the image (forward migration: never open it with an older image), writes the stamp `.jux-template.json` (item counts, files, bytes, database sha256, digest of every path, size and modification time) |
+| `node bench/volume-template.mjs create --from <config folder> --name <volume> --image jellyfin/jellyfin:12.3` | copies a Jellyfin `/config` (without `log/` and `plugins/`), opens it once with the image (forward migration: never open it with an older image), writes the stamp `.jux-template.json` (item counts, files, bytes, database sha256, digest of every path, size and modification time) |
 | `node bench/volume-template.mjs copy --from <volume> --to <volume>` | copies a volume and verifies the copy |
 | `node bench/volume-template.mjs verify <volume>` | compares a volume with its stamp, exit 1 on any difference |
 | `node bench/volume-template.mjs shape <volume>` | `db-shape.mjs` on a copy of its database, exit 1 below 3 images per movie |

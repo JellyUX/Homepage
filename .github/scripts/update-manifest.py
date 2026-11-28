@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
 Called by semantic-release prepareCmd after @semantic-release/changelog updates CHANGELOG.md.
-Runs jprm repo add for the archive of each Jellyfin line (jellyux-homepage_<semver>.<line>.zip,
-ci/plugin-package.mjs build), then injects the release notes into each of their manifest.json entries.
-jprm keeps both entries: their versions differ by the 4th component (D-02).
+Runs jprm repo add for the archive of each Jellyfin line of ci/jellyfin-lines.json (one today:
+jellyux-homepage_<semver>.12.zip, ci/plugin-package.mjs build), then injects the release notes into its
+manifest.json entry. The 4th version component names the line (D-02).
 Usage: python3 .github/scripts/update-manifest.py <semver>  (e.g. "2.18.0")
 """
 import json
@@ -73,7 +73,7 @@ def main() -> None:
     artifacts_dir = "./artifacts"
 
     filenames = find_zips(artifacts_dir, version, line_suffixes())
-    versions_4parts = {zip_version(f) for f in filenames}  # e.g. {"2.18.0.10", "2.18.0.12"}
+    versions_4parts = {zip_version(f) for f in filenames}  # e.g. {"2.18.0.12"}
     repo_url = get_repo_https_url()
     for filename in filenames:
         plugin_url = f"{repo_url}/releases/download/{tag}/{filename}"

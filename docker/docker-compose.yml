@@ -1,6 +1,6 @@
 services:
   jellyfin:
-    image: jellyfin/jellyfin:10.11.10
+    image: jellyfin/jellyfin:12.4
     container_name: jellyux-test
     environment:
       - JELLYFIN_PublishedServerUrl=http://localhost:${JELLYFIN_PORT:-8096}

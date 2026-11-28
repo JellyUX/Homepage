@@ -1,7 +1,7 @@
 // Load matrix (PROC-10): configurations x server profiles, each cell on a fresh copy of the reference volume,
 // measured by bench/perf-matrix-cell.mjs. Ported from the audit V5 mx-run.sh.
-//   node bench/perf-matrix.mjs --configs native,pile,full,hp --profiles lowend,srvperso [--template jux-bench-tpl-1011]
-//        [--image jellyfin/jellyfin:10.11.11] [--out bench/.work/matrix] [--remove-volumes] [--banner]
+//   node bench/perf-matrix.mjs --configs native,pile,full,hp --profiles lowend,srvperso [--template jux-bench-tpl-12]
+//        [--image jellyfin/jellyfin:12.3] [--out bench/.work/matrix] [--remove-volumes] [--banner]
 //        [cell options: --browsers desktop,desktop-slow,phone --colds 3 --boot-colds 3 --warm-desktop 20 --warm-phone 10
 //         --warm-persisted 20 --min-uptime-s 120 --page-timeout-s 300] [--timeout-s N [--force]]
 // It prints ESTIMATE (cells, minutes, end time; bench-estimate.mjs) before the first cell, and each cell prints its
@@ -39,8 +39,8 @@ async function main() {
     const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d; };
     const configs = arg('configs', 'native,hp').split(',');
     const profiles = arg('profiles', 'srvperso').split(',');
-    const template = arg('template', 'jux-bench-tpl-1011');
-    const image = arg('image', 'jellyfin/jellyfin:10.11.11');
+    const template = arg('template', 'jux-bench-tpl-12');
+    const image = arg('image', 'jellyfin/jellyfin:12.3');
     const out = path.resolve(repoRoot, arg('out', path.join('bench', '.work', 'matrix')));
     const removeVolumes = process.argv.includes('--remove-volumes');
     const banner = process.argv.includes('--banner');

@@ -86,7 +86,7 @@ describe('_currentDetailItemId', () => {
 describe('detail page requests (F-09)', () => {
     const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
-    function setUpDetailPage(itemId, item, refs, content = '<div class="detailPageContent"></div>') {
+    function setUpDetailPage(itemId, item, refs, content = '<div class="detailPageSecondaryContainer"></div>') {
         document.body.innerHTML = '<div class="libraryPage">' + content + '</div>';
         location.hash = '#/details?id=' + itemId;
         // JellyUX is known to be on for the user, as after the first answer of a session.
@@ -154,7 +154,7 @@ describe('detail page requests (F-09)', () => {
     });
     it('adds one sort button to a collection page when a mutation burst runs it again before the first call resolves (in-flight guard)', async () => {
         const api = setUpDetailPage('aa05', { Type: 'BoxSet' }, []);
-        document.querySelector('.detailPageContent').innerHTML =
+        document.querySelector('.detailPageSecondaryContainer').innerHTML =
             '<div class="verticalSection"><h2 class="sectionTitle">Items</h2><div class="itemsContainer collectionItemsContainer"></div></div>';
         for (let i = 0; i < 5; i++) {
             _syncObserver();
@@ -168,7 +168,7 @@ describe('detail page requests (F-09)', () => {
 
     it('adds the sort button and keeps a sort change when the local storage is blocked (Annexe.a)', async () => {
         setUpDetailPage('aa06', { Type: 'BoxSet' }, []);
-        document.querySelector('.detailPageContent').innerHTML =
+        document.querySelector('.detailPageSecondaryContainer').innerHTML =
             '<div class="verticalSection"><h2 class="sectionTitle">Items</h2><div class="itemsContainer collectionItemsContainer"></div></div>';
         // Only localStorage is blocked: the user state still reads sessionStorage.
         const { getItem, setItem } = Storage.prototype;
@@ -207,8 +207,8 @@ describe('detail page requests (F-09)', () => {
         expect(document.querySelector('.libraryPage').dataset.juxCollectionsPending).toBeUndefined();
     });
 
-    it('places Included In in the secondary container when the page has neither More Like This nor detailPageContent (Jellyfin 12, COMPAT-02.c)', async () => {
-        setUpDetailPage('aa07', { Type: 'Movie' }, [{ CollectionId: 'boxset1' }], '<div class="detailPageSecondaryContainer"></div>');
+    it('places Included In at the end of the secondary container when the page has no More Like This (COMPAT-02.c)', async () => {
+        setUpDetailPage('aa07', { Type: 'Movie' }, [{ CollectionId: 'boxset1' }]);
         window.JellyfinAPI = { cardBuilder: { getCardsHtml: () => '' }, getPortraitShape: () => 'portrait' };
         _syncObserver();
         await flush();

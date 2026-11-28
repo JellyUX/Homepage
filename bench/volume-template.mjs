@@ -1,6 +1,6 @@
 // Reference data set on a named Docker volume (REV-05): one template volume, copied before each series into
 // a working volume per bench, so every bench starts from the same content. Non-interactive.
-//   node bench/volume-template.mjs create --from <config folder> --name <volume> [--image jellyfin/jellyfin:10.11.11]
+//   node bench/volume-template.mjs create --from <config folder> --name <volume> [--image jellyfin/jellyfin:12.3]
 //   node bench/volume-template.mjs copy --from <volume> --to <volume>
 //   node bench/volume-template.mjs verify <volume>
 //   node bench/volume-template.mjs shape <volume> [--min-movie-images 3]
@@ -30,7 +30,7 @@ import { dbShape, checkMovieImages } from './db-shape.mjs';
 const STAMP = '.jux-template.json';
 const HELPER_PORT = process.env.JUX_TEMPLATE_PORT || '8199';
 const HELPER = 'jux-bench-template-helper';
-const DEFAULT_IMAGE = 'jellyfin/jellyfin:10.11.11';
+const DEFAULT_IMAGE = 'jellyfin/jellyfin:12.3';
 
 const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : fallback; };
 
