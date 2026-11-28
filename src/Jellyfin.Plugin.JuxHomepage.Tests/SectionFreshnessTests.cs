@@ -210,6 +210,109 @@ public sealed class SectionFreshnessTests : IDisposable
         Assert.False(otherStale);
     }
 
+    // A direct row left out of the cached layout for want of items (no title in progress yet, an empty watchlist)
+    // stayed out until the layout expired, 15 min later: nothing a user does rebuilt the layout (V17).
+    [Theory]
+    [InlineData(UserDataSaveReason.PlaybackFinished)]
+    [InlineData(UserDataSaveReason.TogglePlayed)]
+    [InlineData(UserDataSaveReason.UpdateUserRating)]
+    public async Task WatchStateChange_RebuildsACachedLayoutThatLeftOutADirectRow(UserDataSaveReason reason)
+    {
+        var inProgress = 0;
+        var service = ServiceWithRow("jux.test.resume", FreshnessLevel.Direct, () => inProgress);
+        await StartListener(service);
+        Assert.Empty((await service.GetWidgetsForUser(_user, page: 0, lang: "fr", CancellationToken.None)).Sections);
+
+        inProgress = 1;
+        Save(_user, reason);
+        await service.WhenIdleForTesting();
+
+        Assert.True(_sessionCache.TryGet(_user, "fr", Ttl, out var cached, out _));
+        Assert.Single(cached!);
+    }
+
+    [Fact]
+    public async Task WatchStateChange_LeavesALayoutAloneWhenNoDirectRowIsLeftOut_OrOnAProgressReport()
+    {
+        var probes = 0;
+        var inProgress = 0;
+        var service = ServiceWithRow("jux.test.resume", FreshnessLevel.Direct, () => { Interlocked.Increment(ref probes); return inProgress; });
+        await StartListener(service);
+        await service.GetWidgetsForUser(_user, page: 0, lang: "en", CancellationToken.None);
+        var built = probes;
+
+        Save(_user, UserDataSaveReason.PlaybackProgress);
+        await service.WhenIdleForTesting();
+        Assert.Equal(built, probes);
+
+        inProgress = 1;
+        Save(_user, UserDataSaveReason.TogglePlayed);
+        await service.WhenIdleForTesting();
+        Assert.True(probes > built);
+        built = probes;
+
+        Save(_user, UserDataSaveReason.PlaybackFinished);
+        await service.WhenIdleForTesting();
+        Assert.Equal(built, probes);
+    }
+
+    [Fact]
+    public async Task WatchStateChange_LeavesADeferredRowLeftOutToItsOwnComputation()
+    {
+        var probes = 0;
+        var service = ServiceWithRow("jux.test.deferred", FreshnessLevel.Deferred, () => { Interlocked.Increment(ref probes); return 0; });
+        await StartListener(service);
+        await service.GetWidgetsForUser(_user, page: 0, lang: "en", CancellationToken.None);
+        var built = probes;
+
+        Save(_user, UserDataSaveReason.PlaybackFinished);
+        await service.WhenIdleForTesting();
+
+        Assert.Equal(built, probes);
+    }
+
+    [Fact]
+    public async Task WatchStateChange_DuringABuild_RebuildsTheLayoutThatBuildLeavesWithoutADirectRow()
+    {
+        // A layout whose probes ran before the change is cached after it (a build queued by a library scan).
+        using var probing = new ManualResetEventSlim(false);
+        using var release = new ManualResetEventSlim(false);
+        var inProgress = 0;
+        var service = ServiceWithRow("jux.test.resume", FreshnessLevel.Direct, () =>
+        {
+            var seen = inProgress;
+            probing.Set();
+            release.Wait(TimeSpan.FromSeconds(10));
+            return seen;
+        });
+        await StartListener(service);
+        var build = Task.Run(() => service.GetWidgetsForUser(_user, page: 0, lang: "en", CancellationToken.None));
+        Assert.True(probing.Wait(TimeSpan.FromSeconds(10)));
+
+        inProgress = 1;
+        Save(_user, UserDataSaveReason.TogglePlayed);
+        release.Set();
+        Assert.Empty((await build).Sections);
+        await service.WhenIdleForTesting();
+
+        Assert.True(_sessionCache.TryGet(_user, "en", Ttl, out var cached, out _));
+        Assert.Single(cached!);
+    }
+
+    private WidgetService ServiceWithRow(string type, FreshnessLevel level, Func<int> itemCount)
+    {
+        var widget = new Mock<IWidget>();
+        widget.SetupGet(w => w.WidgetType).Returns(type);
+        widget.SetupGet(w => w.DefaultDisplayName).Returns(type);
+        widget.SetupGet(w => w.Freshness).Returns(level);
+        widget.Setup(w => w.Resolve(It.IsAny<Guid>(), It.IsAny<WidgetInstanceConfig>(), It.IsAny<int>())).Returns(() => widget.Object);
+        widget.Setup(w => w.GetDescriptor()).Returns(new WidgetDescriptor { WidgetType = type });
+        widget.Setup(w => w.GetItemsAsync(It.IsAny<WidgetPayload>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => itemCount() > 0 ? Page() : WidgetResult.Empty);
+        _registry.Register(widget.Object);
+        return Service(new PluginConfiguration { Widgets = [new WidgetConfig { WidgetType = type, Enabled = true, MinItems = 1 }] });
+    }
+
     private static ScoringService NewScoring()
     {
         var users = new Mock<IUserManager>();
@@ -224,10 +327,10 @@ public sealed class SectionFreshnessTests : IDisposable
 
     private static WidgetResult Page() => new([new BaseItemDto()], 1);
 
-    private async Task StartListener()
+    private async Task StartListener(WidgetService? service = null)
     {
         var listener = new SectionCacheInvalidationListener(
-            _userData.Object, _library.Object, _cache, _registry, Mock.Of<ITaskManager>(), _scoring, StoredHomes, _clock, NullLogger<SectionCacheInvalidationListener>.Instance);
+            _userData.Object, _library.Object, _cache, _registry, Mock.Of<ITaskManager>(), _scoring, StoredHomes, service ?? Service(), _clock, NullLogger<SectionCacheInvalidationListener>.Instance);
         await listener.StartAsync(CancellationToken.None);
     }
 

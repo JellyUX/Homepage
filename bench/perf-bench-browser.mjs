@@ -1,6 +1,6 @@
 // Browser-side measurements of the JellyUX home page and tabs (Playwright Chromium + CDP).
 // Usage as a module (see perf-bench-cycle.mjs) or standalone for one exploratory run:
-//   node bench/perf-bench-browser.mjs [--lowend] [--mobile]
+//   node bench/perf-bench-browser.mjs [--lowend] [--mobile] [--direct-detail]
 import { chromium } from '@playwright/test';
 import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -45,8 +45,19 @@ const INIT = `(() => {
   const label = (s) => ([...s.classList].find((c) => c.startsWith('jux-widget-jux-')) || (s.querySelector('.sectionTitle') || {}).textContent || '?').replace('jux-widget-', '').trim().slice(0, 60);
   const seen = new WeakMap();
   P.reset = () => { P.sections = []; P.firstSection = null; P.t0 = performance.now(); P.lastChange = P.t0; P.gen = (P.gen || 0) + 1; };
+  // When a script can first know the user, the page language and the JellyUX home script (C1 hook point), to
+  // the frame: ms since the navigation start, null while not seen.
+  const H = P.hook = { apiClientMs: null, userIdMs: null, langMs: null, lang: null, juxScriptMs: null };
+  const hook = (now) => {
+    const api = window.ApiClient;
+    if (H.apiClientMs === null && api) { H.apiClientMs = now; }
+    if (H.userIdMs === null && api && typeof api.getCurrentUserId === 'function' && api.getCurrentUserId()) { H.userIdMs = now; }
+    if (H.langMs === null && document.documentElement.lang) { H.langMs = now; H.lang = document.documentElement.lang; }
+    if (H.juxScriptMs === null && window.JUXHomepage) { H.juxScriptMs = now; }
+  };
   const tick = () => {
     const now = performance.now();
+    hook(now);
     const list = document.querySelectorAll(SEC);
     for (const s of list) {
       let rec = seen.get(s);
@@ -163,23 +174,39 @@ async function waitQuiet(page, net, { quietMs = 3000, maxMs = 90000 } = {}) {
  * Sections, first row request, first row shown. No mark is placed in the product: the loadSections call is
  * estimated as the start of the first request it sends (Sections with Homepage, UserViews without), or as the
  * end of its chunk when it sends none (native rows reusing a UserViews answer fetched before the chunk;
- * loadSectionsCallFromChunk is then 1). Runs in the page, so it is self-contained.
+ * loadSectionsCallFromChunk is then 1). A build that marks the first Sections request, its answer and the
+ * loadSections call (jux:sections-sent, jux:sections-arrived, jux:loadsections) is read from its marks:
+ * sectionsAheadMs is how long the answer was in memory before loadSections asked for it, negative when it
+ * came after (PERF-09.a); without marks it is the same difference between the two estimates. Runs in the
+ * page, so it is self-contained.
  */
 export function timedChain({ firstSection, chunk }) {
     const res = performance.getEntriesByType('resource');
+    const marks = performance.getEntriesByType('mark');
     const find = (re, after = -1) => res.find((r) => re.test(r.name) && r.startTime >= after);
     const end = (e) => (e ? Math.round(e.responseEnd) : null);
     const start = (e) => (e ? Math.round(e.startTime) : null);
+    const mark = (name) => { const m = marks.find((e) => e.name === name); return m ? m.startTime : null; };
     const loadSectionsChunk = find(new RegExp(chunk));
     const after = loadSectionsChunk ? loadSectionsChunk.responseEnd : -1;
     const call = find(/\/JuxHomepage\/Sections(\?|$)|\/UserViews(\?|$)/, after);
+    const sections = find(/\/JuxHomepage\/Sections(\?|$)/);
+    const callEst = call ? start(call) : end(loadSectionsChunk);
+    const sent = mark('jux:sections-sent'), arrived = mark('jux:sections-arrived'), called = mark('jux:loadsections');
+    const marked = arrived !== null && called !== null;
+    const round = (v) => (v === null ? null : Math.round(v));
     return {
         userKnownMs: end(find(/\/Users\/[0-9a-f]{32}(\?|$)/i)),
         homeChunkMs: end(find(/\/home\.[0-9a-f]+\.chunk\.js/)),
         loadSectionsChunkMs: end(loadSectionsChunk),
-        loadSectionsCallEstMs: call ? start(call) : end(loadSectionsChunk),
+        loadSectionsCallEstMs: callEst,
         loadSectionsCallFromChunk: call || !loadSectionsChunk ? 0 : 1,
-        sectionsEndMs: end(find(/\/JuxHomepage\/Sections(\?|$)/)),
+        sectionsEndMs: end(sections),
+        sectionsSentMarkMs: round(sent),
+        sectionsArrivedMarkMs: round(arrived),
+        loadSectionsMarkMs: round(called),
+        sectionsAheadMs: marked ? Math.round(called - arrived) : (sections && callEst !== null ? callEst - end(sections) : null),
+        sectionsAheadFromMarks: marked ? 1 : 0,
         firstRowRequestMs: start(find(/\/JuxHomepage\/Section\/|\/Items\/Latest|\/Items\/Resume|\/Shows\/NextUp/, after)),
         firstSectionMs: firstSection === null ? null : Math.round(firstSection)
     };
@@ -258,6 +285,7 @@ export async function measurePage(context, { lowend = false, doBack = true, doTa
             sections: P.sections.map((s) => ({ cls: s.cls, created: s.created, card: s.card, visible: s.visible })),
             longtasks: P.longtasks, loaf: P.loaf.filter((f) => f.dur > 50),
             domContentLoaded: nav ? nav.domContentLoadedEventEnd : null, load: nav ? nav.loadEventEnd : null,
+            hook: P.hook,
             homeVisibleSections: [...document.querySelectorAll(sel)].filter((e) => !e.classList.contains('hide')).length
         };
     }, SECTION_SEL);
@@ -268,6 +296,7 @@ export async function measurePage(context, { lowend = false, doBack = true, doTa
     out.home.sectionsTotal = perf.sections.length;
     out.home.sections = perf.sections;
     out.home.domContentLoaded = perf.domContentLoaded;
+    out.home.hook = perf.hook;
     out.home.longtasks = perf.longtasks;
     out.home.longtaskCount = perf.longtasks.filter((t) => t.dur > 50).length;
     out.home.longtaskTotalMs = perf.longtasks.filter((t) => t.dur > 50).reduce((a, t) => a + t.dur, 0);
@@ -340,6 +369,41 @@ export async function measurePage(context, { lowend = false, doBack = true, doTa
     return out;
 }
 
+// Requests only a home page needs: the JellyUX layout and rows, and the native routes its rows read.
+const HOME_ONLY = [
+    { name: 'sections', re: /\/JuxHomepage\/Sections(\?|$)/ },
+    { name: 'section', re: /\/JuxHomepage\/Section\// },
+    { name: 'nativeRows', re: /\/UserItems\/Resume(\?|$)|\/Shows\/NextUp(\?|$)|\/Items\/Latest(\?|$)/ }
+];
+
+/**
+ * Wasted requests (PERF-12): opens a movie's page directly, in a new page of the context, and counts for
+ * settleMs the requests only a home page needs. A home preloaded off the home route shows up here; the
+ * expected count is 0. The movie is read on the home page first, in a page of its own.
+ */
+export async function directDetail(context, { timeoutMs = 120000, settleMs = 8000 } = {}) {
+    const probe = await context.newPage();
+    await probe.goto(`${serverUrl}/web/#/home`, { waitUntil: 'commit', timeout: timeoutMs });
+    const card = '.page:not(.hide) .homeSectionsContainer .card[data-type="Movie"][data-id]';
+    await probe.waitForSelector(card, { timeout: timeoutMs, state: 'attached' });
+    const itemId = await probe.evaluate((sel) => document.querySelector(sel).getAttribute('data-id'), card);
+    await probe.close();
+
+    const page = await context.newPage();
+    const seen = [];
+    page.on('request', (req) => {
+        const url = req.url();
+        const kind = HOME_ONLY.find((k) => k.re.test(url));
+        if (kind) { seen.push({ kind: kind.name, url: url.replace(serverUrl, '').slice(0, 160) }); }
+    });
+    await page.goto(`${serverUrl}/web/#/details?id=${itemId}`, { waitUntil: 'commit', timeout: timeoutMs });
+    await page.waitForFunction(() => { const d = document.querySelector('.itemDetailPage:not(.hide)'); return d && d.querySelector('.itemName, h1, h3'); }, null, { timeout: timeoutMs });
+    await page.waitForTimeout(settleMs);
+    await page.close();
+    const count = (name) => seen.filter((r) => r.kind === name).length;
+    return { itemId, wasted: seen.length, sections: count('sections'), section: count('section'), nativeRows: count('nativeRows'), list: seen };
+}
+
 export async function launch() {
     return chromium.launch({ headless: true, timeout: 60000 });
 }
@@ -373,6 +437,11 @@ if (process.argv[1] && process.argv[1].endsWith('perf-bench-browser.mjs')) {
         const state = await ensureStorageState(browser, storageStatePath(scratch));
         const options = process.argv.includes('--mobile') ? CONTEXTS.mobile : CONTEXTS.desktop;
         const context = await browser.newContext({ storageState: state, ...options, locale: 'en-US' });
+        if (process.argv.includes('--direct-detail')) {
+            console.log(JSON.stringify(await directDetail(context), null, 1));
+            await context.close();
+            process.exit(0);
+        }
         const r = await measurePage(context, { lowend: process.argv.includes('--lowend') });
         const file = path.join(scratch, 'explore.json');
         writeFileSync(file, JSON.stringify(r, null, 1));

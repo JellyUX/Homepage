@@ -427,6 +427,21 @@ public sealed class JuxHomepageControllerTests
         Assert.False(sessionCache.TryGet(caller.Id, "zz", TimeSpan.FromMinutes(5), out _, out _));
     }
 
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("rows", true)]
+    [InlineData("ROWS", true)]
+    [InlineData("other", false)]
+    public async Task GetSections_CarriesRowsOnlyWhenAskedTo(string? include, bool expected)
+    {
+        // DR-034: without include=rows the answer is the one a client script cached before it still reads.
+        var controller = BuildUserController(TestMocks.DefaultUser(), isAdministrator: false);
+
+        var page = Assert.IsType<OkObjectResult>((await controller.GetSections(Guid.Empty, include: include)).Result).Value as SectionsPage;
+
+        Assert.Equal(expected, page!.Rows is not null);
+    }
+
     [Fact]
     public async Task GetSections_RemembersTheLanguageOfTheUsersOwnHomeScreenOnly()
     {

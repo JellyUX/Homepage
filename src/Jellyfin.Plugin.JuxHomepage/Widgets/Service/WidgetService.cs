@@ -8,7 +8,7 @@ namespace Jellyfin.Plugin.JuxHomepage.Widgets;
 /// <summary>
 /// Public API surface and session cache for the JellyUX home screen widget engine.
 /// <para>
-/// <see cref="GetWidgetsForUser"/> returns the cached widget layout for a user, building it via
+/// <see cref="GetWidgetsForUser(Guid, int, string?, CancellationToken)"/> returns the cached widget layout for a user, building it via
 /// <see cref="WidgetLayoutResolver"/> on a cache miss (one build per user and language at a time) and
 /// storing the result in <see cref="SessionCache"/>; an expired layout is served while it is rebuilt
 /// in the background (PERF-01). Configuration resolution (merging global config with per-user
@@ -24,6 +24,12 @@ public sealed class WidgetService
 {
     private const int PageSize = 20;
 
+    /// <summary>
+    /// How many sections from the top of the layout may carry their first page in the answer to
+    /// <c>Sections?include=rows</c> (DR-034): the rows a first screen and the one below it show.
+    /// </summary>
+    internal const int FirstScreenRows = 6;
+
     /// <summary>Maximum number of expired layouts waiting for their background rebuild.</summary>
     private const int MaxQueuedRebuilds = 8;
 
@@ -38,6 +44,8 @@ public sealed class WidgetService
     private readonly ConcurrentDictionary<(Guid UserId, string Lang), byte> _queuedComputes = new();
     private readonly ConcurrentDictionary<SectionId, byte> _queuedSectionReads = new();
     private readonly ConcurrentDictionary<Task, byte> _backgroundRebuilds = new();
+    private readonly ConcurrentDictionary<Guid, long> _watchChanges = new();
+    private readonly ConcurrentDictionary<Guid, string> _cachedLanguages = new();
     private readonly SemaphoreSlim _rebuildGate = new(1, 1);
     private readonly SemaphoreSlim _sectionReadGate = new(1, 1);
     private readonly IWidgetRegistry _registry;
@@ -127,13 +135,32 @@ public sealed class WidgetService
     /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A page of the home screen layout, and whether a later page exists.</returns>
+    public Task<SectionsPage> GetWidgetsForUser(
+        Guid userId,
+        int page,
+        string? lang,
+        CancellationToken cancellationToken) =>
+        GetWidgetsForUser(userId, page, lang, includeRows: false, cancellationToken);
+
+    /// <summary>
+    /// Returns a page of the user's layout and, with <paramref name="includeRows"/> on the first page, the first
+    /// page of the sections of the first screen that are already held in memory (DR-034).
+    /// </summary>
+    /// <param name="userId">The requesting user's identifier.</param>
+    /// <param name="page">Zero-based page index.</param>
+    /// <param name="lang">The requested language code, or null for the default.</param>
+    /// <param name="includeRows">Whether the first page carries the rows already held (<see cref="SectionsPage.Rows"/>).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A page of the home screen layout, and whether a later page exists.</returns>
     public async Task<SectionsPage> GetWidgetsForUser(
         Guid userId,
         int page,
         string? lang,
+        bool includeRows,
         CancellationToken cancellationToken)
     {
         _accessWatch.Check(userId);
+        IReadOnlyList<WidgetDescriptor> descriptors;
         if (_sessionCache.TryGet(userId, lang, SessionTtl, out var cached, out var expired) && cached is not null)
         {
             if (expired)
@@ -141,12 +168,69 @@ public sealed class WidgetService
                 QueueBackgroundRebuild(userId, lang);
             }
 
-            return Paginate(cached, page);
+            descriptors = cached;
+        }
+        else
+        {
+            descriptors = await BuildOnce(userId, lang).WaitAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        var descriptors = await BuildOnce(userId, lang).WaitAsync(cancellationToken).ConfigureAwait(false);
-        return Paginate(descriptors, page);
+        var sectionsPage = Paginate(descriptors, page);
+        return includeRows && page <= 0 ? sectionsPage with { Rows = HeldFirstPages(userId, sectionsPage.Sections) } : sectionsPage;
     }
+
+    /// <summary>
+    /// The key of a section in <see cref="SectionsPage.Rows"/>: the one the client script names a row by
+    /// (<c>_rowKey</c> of <c>jux-homepage.js</c>).
+    /// </summary>
+    /// <param name="descriptor">The section.</param>
+    /// <returns>Its configuration row key, or its type and instance data.</returns>
+    internal static string RowKeyOf(WidgetDescriptor descriptor) =>
+        string.IsNullOrEmpty(descriptor.SectionKey) ? descriptor.WidgetType + "|" + descriptor.AdditionalData : descriptor.SectionKey;
+
+    /// <summary>
+    /// The first page of the sections of the first screen, as a section request would serve it from memory, for
+    /// those held there and not stale; no widget nor stored order is read for the others, which the client asks
+    /// for as before (on one core, reading them here would delay the layout of every row). A natively read section
+    /// is never carried: the client reads it live from Jellyfin (V17). A page whose projection fails is dropped
+    /// and left to its own request, which reports it.
+    /// </summary>
+    private Dictionary<string, WidgetResult> HeldFirstPages(Guid userId, IReadOnlyList<WidgetDescriptor> descriptors)
+    {
+        var rows = new Dictionary<string, WidgetResult>(StringComparer.Ordinal);
+        foreach (var descriptor in descriptors.Take(FirstScreenRows))
+        {
+            if (descriptor.ReadNatively)
+            {
+                continue;
+            }
+
+            var configRow = _layoutResolver.ResolveConfigRow(descriptor.WidgetType, descriptor.AdditionalData, descriptor.SectionKey);
+            var limit = Math.Clamp(descriptor.MaxItems, 1, MaxItemsOf(configRow));
+            var section = SectionOf(userId, descriptor);
+            if (!_sectionResults.TryGet(section, 0, limit, out var held, out var stale) || stale)
+            {
+                continue;
+            }
+
+            try
+            {
+                _ = held!.Items;
+                rows[RowKeyOf(descriptor)] = held;
+            }
+            catch (Exception ex)
+            {
+                _sectionResults.Remove(section, held!);
+                _logger.LogDebug(ex, "The held page of section '{WidgetType}' failed to project for user {UserId}; left to its own request.", descriptor.WidgetType, userId);
+            }
+        }
+
+        return rows;
+    }
+
+    // A section never returns more than its configured MaxItems (TODO_V4.md 5.5, F-21).
+    private static int MaxItemsOf(WidgetConfig? configRow) =>
+        Math.Clamp(configRow?.MaxItems ?? WidgetConfig.MaxItemsCeiling, 1, WidgetConfig.MaxItemsCeiling);
 
     /// <summary>
     /// Test-only seam: completes once every queued background rebuild has finished.
@@ -219,6 +303,7 @@ public sealed class WidgetService
 
         // Read before the probes, so a page probed before the user's data changed is not kept.
         var stamp = _sectionResults.StampOf(key.UserId);
+        var watchChanges = _watchChanges.GetValueOrDefault(key.UserId);
         var startedAt = _stored.UtcNow;
         var ttl = SessionTtl;
         Action<WidgetDescriptor, int, WidgetResult>? keepProbedPage = keepInMemory
@@ -236,6 +321,7 @@ public sealed class WidgetService
             if (keepInMemory)
             {
                 _sessionCache.Set(key.UserId, lang, build.Descriptors, version);
+                _cachedLanguages[key.UserId] = key.Lang;
             }
 
             if (build.Computed is { } computed)
@@ -251,6 +337,12 @@ public sealed class WidgetService
             QueueBackgroundCompute(key.UserId, lang);
         }
 
+        // The watch state changed while this layout was built: its probes may have run before the change.
+        if (keepInMemory && _watchChanges.GetValueOrDefault(key.UserId) != watchChanges)
+        {
+            RebuildIfDirectRowLeftOut(key.UserId, key.Lang);
+        }
+
         return build.Descriptors;
     }
 
@@ -260,10 +352,10 @@ public sealed class WidgetService
     /// expired layout is served as is and a later request queues the rebuild again
     /// (<c>Sections_AfterTtl_ServesPreviousLayoutAndRebuildsOnce</c>, <c>Sections_RebuildQueueFull_ServesExpiredWithoutQueueing</c>).
     /// </summary>
-    private void QueueBackgroundRebuild(Guid userId, string? lang)
+    private void QueueBackgroundRebuild(Guid userId, string? lang, bool evenFresh = false)
     {
         var key = (userId, SessionCache.NormalizeKey(lang));
-        if (_builds.ContainsKey(key) || !_queuedRebuilds.TryAdd(key, 0))
+        if ((!evenFresh && _builds.ContainsKey(key)) || !_queuedRebuilds.TryAdd(key, 0))
         {
             return;
         }
@@ -283,9 +375,12 @@ public sealed class WidgetService
                 await _rebuildGate.WaitAsync().ConfigureAwait(false);
                 try
                 {
-                    if (_sessionCache.TryGet(userId, lang, SessionTtl, out _, out var stillExpired) && stillExpired)
+                    if (_sessionCache.TryGet(userId, lang, SessionTtl, out _, out var stillExpired) && (stillExpired || evenFresh))
                     {
-                        await BuildOnce(userId, lang).ConfigureAwait(false);
+                        // A fresh layout is rebuilt by a build of its own: the one that may still run probed too early.
+                        await (evenFresh
+                            ? BuildAndStore(key, lang, _sessionCache.VersionOf(userId), compute: false, keepInMemory: true)
+                            : BuildOnce(userId, lang)).ConfigureAwait(false);
                     }
                 }
                 finally
@@ -304,6 +399,40 @@ public sealed class WidgetService
             }
         });
         TrackBackground(rebuild);
+    }
+
+    /// <summary>
+    /// Told that the user ended a playback, toggled a played state or rated a title (DR-032): a direct row the cached
+    /// layout left out, Continue Watching before the first playback or an empty watchlist, may have items now. A layout
+    /// being built is checked again when it ends, since its probes may have run before the change.
+    /// </summary>
+    /// <param name="userId">The user.</param>
+    public void WatchStateChanged(Guid userId)
+    {
+        _watchChanges.AddOrUpdate(userId, 1, (_, changes) => changes + 1);
+        if (_cachedLanguages.TryGetValue(userId, out var lang))
+        {
+            RebuildIfDirectRowLeftOut(userId, lang);
+        }
+    }
+
+    /// <summary>
+    /// Rebuilds the cached layout in the background when it lacks a direct row of the configuration: the row was left
+    /// out for want of items, and only a rebuild brings it back before the layout expires. A layout with every direct
+    /// row is left alone (its rows are read live), and so is a missing deferred row, which a computation brings back.
+    /// </summary>
+    private void RebuildIfDirectRowLeftOut(Guid userId, string lang)
+    {
+        if (!_sessionCache.TryGet(userId, lang, SessionTtl, out var cached, out _) || cached is null)
+        {
+            return;
+        }
+
+        var held = cached.Select(descriptor => descriptor.SectionKey).ToHashSet(StringComparer.Ordinal);
+        if (!_layoutResolver.DirectSectionKeys(userId).All(held.Contains))
+        {
+            QueueBackgroundRebuild(userId, lang, evenFresh: true);
+        }
     }
 
     /// <summary>
@@ -482,8 +611,7 @@ public sealed class WidgetService
         var configRow = _layoutResolver.ResolveConfigRow(widgetType, additionalData, sectionKey);
         var extra = configRow?.GetExtraParamsDictionary();
 
-        // A section never returns more than its configured MaxItems (TODO_V4.md 5.5, F-21).
-        var maxItems = Math.Clamp(configRow?.MaxItems ?? WidgetConfig.MaxItemsCeiling, 1, WidgetConfig.MaxItemsCeiling);
+        var maxItems = MaxItemsOf(configRow);
 
         var payload = new WidgetPayload
         {

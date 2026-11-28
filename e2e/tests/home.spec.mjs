@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { env, JELLYFIN_12, NATIVE_SECTIONS, TABS, login, loadedSections, apiGet, watchJuxErrors, trackJuxRequests, isPainted, openTab } from '../helpers.mjs';
+import { env, JELLYFIN_12, NATIVE_SECTIONS, TABS, login, loadedSections, apiGet, watchJuxErrors, trackJuxRequests, carriedRows, isPainted, openTab } from '../helpers.mjs';
 
 // The native sections the client reads straight from Jellyfin (NATIVE_ROUTES in jux-homepage.js); every
 // other section, native ones included, is read through JuxHomepage/Section/{type}.
@@ -31,16 +31,22 @@ async function watchJuxLongFrames(page) {
 
 test('the home page reads each JellyUX section once, plus the layout and the watchlist ids (PROC-03.a)', async ({ page }) => {
     // Budget relative to the configuration: 1 Sections page, 1 Section/{type} per section the client
-    // does not read from a native route, 1 Watchlist/Ids, no request twice. Long frames attributed to a
-    // JellyUX script are reported, and fail the test above 100 ms.
+    // does not read from a native route and the Sections answer does not carry (DR-034), 1
+    // Watchlist/Ids, no request twice. Long frames attributed to a JellyUX script are reported, and
+    // fail the test above 100 ms.
     await watchJuxLongFrames(page);
     const requests = trackJuxRequests(page);
+    const carried = carriedRows(page);
     await login(page, env.admin);
 
     const sections = await loadedSections(page);
-    const throughSection = sections.filter((s) => !NATIVE_ROUTED.includes(s)).map((s) => s.replace(/^jux-([a-z]+)-/, 'jux.$1.'));
+    const carriedTypes = carried.types.filter(Boolean);
+    const throughSection = sections.filter((s) => !NATIVE_ROUTED.includes(s)).map((s) => s.replace(/^jux-([a-z]+)-/, 'jux.$1.'))
+        .filter((type) => !carriedTypes.includes(type));
     const sectionPaths = requests.since().filter((r) => /\/JuxHomepage\/Section\//.test(r.path)).map((r) => r.path.split('/').pop());
 
+    test.info().annotations.push({ type: 'rows carried by Sections', description: carriedTypes.join(', ') });
+    expect(carriedTypes.length).toBeGreaterThan(0);
     expect(requests.count(/\/JuxHomepage\/Sections$/)).toBe(1);
     expect(sectionPaths.sort()).toEqual(throughSection.sort());
     expect(requests.count(/\/JuxHomepage\/Watchlist\/Ids$/)).toBe(1);
@@ -64,6 +70,7 @@ test('an unscrolled home page fetches only the rows within one screen below the 
     // A short screen, so that rows of the small test library wait below it.
     await page.setViewportSize({ width: 1280, height: 400 });
     const requests = trackJuxRequests(page);
+    const carried = carriedRows(page);
     await login(page, env.admin);
     await page.locator('.homeSectionsContainer.jux-homepage-active .jux-widget-section').first().waitFor();
     await page.waitForTimeout(3000);
@@ -79,7 +86,8 @@ test('an unscrolled home page fetches only the rows within one screen below the 
     test.info().annotations.push({ type: 'rows fetched / built', description: `${rowRequests.length} / ${rows.length}` });
     expect(rows[0].waiting).toBe(false);
     expect(rows.filter((r) => r.waiting).length).toBeGreaterThan(0);
-    expect(rowRequests).toHaveLength(rows.filter((r) => !r.waiting).length);
+    // A fetched row sent one request, unless the Sections answer carried it (DR-034).
+    expect(rowRequests).toHaveLength(rows.filter((r, i) => !r.waiting && !carried.types[i]).length);
     expect(rows.filter((r) => r.waiting && r.top < 2 * r.screen)).toEqual([]);
     expect(requests.duplicates()).toEqual([]);
     // A waiting row stays still: its grey cards run no animation (each frame restyled them).

@@ -170,6 +170,26 @@ export function trackJuxRequests(page) {
 }
 
 /**
+ * The widget types whose first page the first Sections answer of a page carries (include=rows, DR-034), in
+ * layout order with `null` for a section it does not carry: the client asks for none of the carried ones.
+ * Call before the page loads; read the result once the home page is up.
+ */
+export function carriedRows(page) {
+    const carried = { types: null };
+    page.on('response', async (res) => {
+        if (carried.types !== null || !/\/JuxHomepage\/Sections$/.test(new URL(res.url()).pathname)) {
+            return;
+        }
+        carried.types = [];
+        const answer = await res.json().catch(() => null);
+        const rows = (answer && answer.Rows) || {};
+        carried.types = ((answer && answer.Sections) || [])
+            .map((d) => (rows[d.SectionKey || `${d.WidgetType}|${d.AdditionalData || ''}`] ? d.WidgetType : null));
+    });
+    return carried;
+}
+
+/**
  * A finger swiping a row sideways, as touch events (touchStart, moves every frame, touchEnd): the
  * synthesized scroll gesture of the DevTools protocol moves no row at all on Jellyfin 12, native rows
  * included, while touch events scroll both lines like a real finger (COMPAT-12).

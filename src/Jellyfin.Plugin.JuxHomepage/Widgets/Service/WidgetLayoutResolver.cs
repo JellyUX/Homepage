@@ -127,19 +127,7 @@ public sealed class WidgetLayoutResolver
         StoreAccess? store,
         CancellationToken cancellationToken)
     {
-        var globalConfig = _getConfiguration()?.Widgets ?? [];
-        var userConfig = _userConfigStore.GetUserConfiguration(userId);
-
-        // A section the user hid (TODO_V4.md 8.3, F-36) is left out by the key of its global row. The
-        // rows are the global ones: per-user overrides are frozen (QUAL-02, CONTRIBUTING.md).
-        var hidden = new HashSet<string>(userConfig?.HiddenSections ?? [], StringComparer.Ordinal);
-        var keys = SectionKeys(globalConfig);
-        var effectiveConfigs = globalConfig
-            .Where(row => !hidden.Contains(keys[row]))
-            .Select(row => (Config: row, Key: keys[row]))
-            .Where(c => c.Config.Enabled)
-            .OrderBy(c => c.Config.Order)
-            .ToList();
+        var effectiveConfigs = EffectiveRows(userId);
 
         // Assign a 1-indexed rank to each row within its WidgetType group, ordered by Order --
         // replaces the old MaxInstances fan-out count (TODO_V2.md Phase 8.2). Every row gets a rank,
@@ -194,6 +182,30 @@ public sealed class WidgetLayoutResolver
             ? new StoredLayout { Rows = [.. results.Select(r => r.Row).OfType<StoredRow>()] }
             : null;
         return new LayoutBuild(descriptors, computed, results.Any(r => r.Due));
+    }
+
+    /// <summary>
+    /// The keys of the user's enabled rows whose widget is direct (<see cref="FreshnessLevel.Direct"/>): the rows a
+    /// watch state change can fill or empty.
+    /// </summary>
+    /// <param name="userId">The user.</param>
+    /// <returns>The section keys, in layout order.</returns>
+    public IReadOnlyList<string> DirectSectionKeys(Guid userId) =>
+        [.. EffectiveRows(userId).Where(row => !IsDeferred(row.Config.WidgetType)).Select(row => row.Key)];
+
+    // The enabled global rows the user did not hide, in order. A section the user hid (TODO_V4.md 8.3, F-36) is
+    // left out by the key of its global row; per-user overrides are frozen (QUAL-02, CONTRIBUTING.md).
+    private List<(WidgetConfig Config, string Key)> EffectiveRows(Guid userId)
+    {
+        var globalConfig = _getConfiguration()?.Widgets ?? [];
+        var hidden = new HashSet<string>(_userConfigStore.GetUserConfiguration(userId)?.HiddenSections ?? [], StringComparer.Ordinal);
+        var keys = SectionKeys(globalConfig);
+        return globalConfig
+            .Where(row => !hidden.Contains(keys[row]))
+            .Select(row => (Config: row, Key: keys[row]))
+            .Where(c => c.Config.Enabled)
+            .OrderBy(c => c.Config.Order)
+            .ToList();
     }
 
     private bool IsDeferred(string widgetType) => _registry.GetByType(widgetType)?.Freshness == FreshnessLevel.Deferred;

@@ -99,7 +99,13 @@ slide (`BENCH_SECTION_SEL`, `BENCH_CARD_SEL` override them). Before a series the
 the target (`selectors-<viewport>.json`): a row with a card, no skeleton counted, and with `--banner` a
 loaded banner first. Each home load records a timed chain from Resource Timing (`chain.*`: user known, home
 and loadSections chunks, loadSections called, end of Sections, first row request, first row shown); the
-loadSections call is estimated by the start of the first request it sends after its chunk, or by the chunk end when it sends none (`chain.loadSectionsCallFromChunk` 1: native rows reusing an earlier UserViews answer), no mark is placed in the product
+loadSections call is estimated by the start of the first request it sends after its chunk, or by the chunk end when it sends none (`chain.loadSectionsCallFromChunk` 1: native rows reusing an earlier UserViews answer). A build
+that marks the first Sections request, its answer and the loadSections call (`jux:sections-sent`,
+`jux:sections-arrived`, `jux:loadsections`) is read from its marks: `chain.sectionsAheadMs` is how long the answer
+was in memory before loadSections asked for it, negative when it came after (`chain.sectionsAheadFromMarks` 1;
+estimated from Resource Timing otherwise). `hook.*` is the first frame where `ApiClient`, the signed-in user, the
+page language and the JellyUX home script are visible. `node bench/perf-bench-browser.mjs --direct-detail` opens
+a movie's page directly and counts the requests only a home page needs (expected 0)
 (`BENCH_LOADSECTIONS_CHUNK` names the chunk of another Jellyfin Web bundle). `BENCH_KT_LOCAL=<folder>`
 serves KefinTweaks from a local copy instead of jsDelivr.
 

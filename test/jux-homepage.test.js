@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import juxHomepage from '../src/Jellyfin.Plugin.JuxHomepage/Web/jux-homepage.js';
 
-const { _seeAllTarget, _fallback, _isHomePage, _hasMorePages, _setupLazyLoader, _chunkState, _repairStaleChunks, _armChunkGuard, _guardFetchData, _guardGetItemsHtml, _renderHome, _keptFetchData, _loadPage } = juxHomepage;
+const { _seeAllTarget, _fallback, _isHomePage, _hasMorePages, _setupLazyLoader, _chunkState, _repairStaleChunks, _armChunkGuard, _guardFetchData, _guardGetItemsHtml, _renderHome, _keptFetchData, _loadPage, _preloadHome, _takePreload } = juxHomepage;
 
 // Each test starts with no home kept in memory (COMPAT-11).
 beforeEach(() => {
@@ -1236,5 +1236,199 @@ describe('banner script loaded on demand (PERF-10.a)', () => {
 
         expect(elem.querySelector('.jux-widget-section')).not.toBeNull();
         expect(elem.querySelector('.jux-featured-host')).toBeNull();
+    });
+});
+
+// C1 / C3 (DR-034): the first Sections page is asked for as soon as the user is known, with the rows the
+// server already holds, so both are in memory when Jellyfin calls loadSections.
+describe('home read ahead of loadSections (PERF-09, DR-034)', () => {
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const descriptors = [
+        { WidgetType: 'jux.native.continue-watching', DisplayName: 'Continue' },
+        { WidgetType: 'jux.native.watchlist', DisplayName: 'Watchlist', SectionKey: 'jux.native.watchlist#1' },
+        { WidgetType: 'jux.genre', DisplayName: 'Comedy', AdditionalData: 'Comedy' }
+    ];
+    const held = { 'jux.native.watchlist#1': { Items: [{ Id: 'held-watchlist' }] }, 'jux.genre|Comedy': { Items: [{ Id: 'held-genre' }] } };
+
+    function client({ rows = undefined, userId = 'u1', sections = () => Promise.resolve({ Sections: descriptors, HasMore: false, Enabled: true, Rows: rows }) } = {}) {
+        const api = {
+            params: [],
+            getCurrentUserId: () => userId,
+            getUrl: (route, params) => { api.params.push({ route, ...params }); return route; },
+            getJSON: vi.fn((route) => (route === 'JuxHomepage/Sections' ? sections() : Promise.resolve({ Items: [{ Id: route }] })))
+        };
+        return api;
+    }
+
+    const routes = (api) => api.getJSON.mock.calls.map((call) => call[0]);
+
+    async function mount(api, userId = 'u1') {
+        const elem = document.createElement('div');
+        await _loadPage(elem, api, userId, {}, 0);
+        const containers = [...elem.querySelectorAll('.jux-items-container')];
+        const rows = await Promise.all(containers.map((c) => c.fetchData()));
+        return { containers, rows };
+    }
+
+    beforeEach(() => {
+        document.documentElement.lang = 'en';
+        document.documentElement.classList.remove('layout-tv');
+        window.location.hash = '#/home';
+        window.localStorage.clear();
+        window.JuxCore.setUserEnabled('u1', true);
+        _takePreload('nobody', 'en');
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+        delete window.ApiClient;
+        window.location.hash = '';
+    });
+
+    it('asks for the first page with its rows once the user is known, and loadSections reads that answer', async () => {
+        const api = window.ApiClient = client();
+
+        _preloadHome(window);
+        await settle();
+        expect(api.params[0]).toEqual({ route: 'JuxHomepage/Sections', userId: 'u1', page: 0, lang: 'en', include: 'rows' });
+
+        await mount(api);
+
+        expect(routes(api).filter((r) => r === 'JuxHomepage/Sections')).toHaveLength(1);
+    });
+
+    it('waits for the user, and gives up when the page is not the home page any more', async () => {
+        vi.useFakeTimers();
+        const api = window.ApiClient = client({ userId: null });
+
+        _preloadHome(window);
+        vi.advanceTimersByTime(200);
+        expect(api.getJSON).not.toHaveBeenCalled();
+
+        api.getCurrentUserId = () => 'u1';
+        vi.advanceTimersByTime(20);
+        expect(routes(api)).toEqual(['JuxHomepage/Sections']);
+
+        const other = window.ApiClient = client({ userId: null });
+        _preloadHome(window);
+        window.location.hash = '#/details?id=x';
+        other.getCurrentUserId = () => 'u1';
+        vi.advanceTimersByTime(60000);
+        expect(other.getJSON).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['off the home page', () => { window.location.hash = '#/details?id=x'; }],
+        ['in the TV layout', () => { document.documentElement.classList.add('layout-tv'); }],
+        ['for a user who turned JellyUX off', () => { window.JuxCore.setUserEnabled('u1', false); }]
+    ])('asks for nothing %s', async (name, arrange) => {
+        const api = window.ApiClient = client();
+        arrange();
+
+        _preloadHome(window);
+        await settle();
+
+        expect(api.getJSON).not.toHaveBeenCalled();
+    });
+
+    it('opens on the address without a route, which Jellyfin sends to the home page', async () => {
+        window.location.hash = '';
+        const api = window.ApiClient = client();
+
+        _preloadHome(window);
+
+        expect(routes(api)).toEqual(['JuxHomepage/Sections']);
+    });
+
+    it('asks in the language the last home page of this user was read in', async () => {
+        document.documentElement.lang = 'fr';
+        await mount(client());
+        window.JUXHomepage.forget();
+        document.documentElement.lang = 'en-us';
+        const api = window.ApiClient = client();
+
+        _preloadHome(window);
+
+        expect(api.params[0].lang).toBe('fr');
+    });
+
+    it.each([
+        ['another user', (api) => mount(api, 'u2')],
+        ['another language', (api) => { document.documentElement.lang = 'de'; return mount(api); }],
+        ['an answer asked for more than 10 s ago', (api) => { vi.useFakeTimers({ now: Date.now() + 10001, toFake: ['Date'] }); return mount(api); }]
+    ])('reads the page itself for %s', async (name, read) => {
+        const api = window.ApiClient = client();
+        _preloadHome(window);
+        await settle();
+
+        await read(api);
+
+        expect(routes(api).filter((r) => r === 'JuxHomepage/Sections')).toHaveLength(2);
+    });
+
+    it('reads the page itself when the answer asked for ahead failed', async () => {
+        let fail = true;
+        const api = window.ApiClient = client({ sections: () => (fail ? Promise.reject(new Error('down')) : Promise.resolve({ Sections: descriptors, HasMore: false, Enabled: true })) });
+        _preloadHome(window);
+        await settle();
+        fail = false;
+
+        const { containers } = await mount(api);
+
+        expect(containers).toHaveLength(3);
+        expect(routes(api).filter((r) => r === 'JuxHomepage/Sections')).toHaveLength(2);
+    });
+
+    it('paints the rows the answer carries with no request, once, and keeps no live row for the way back', async () => {
+        const api = client({ rows: held });
+
+        const { containers, rows } = await mount(api);
+
+        expect(routes(api)).toEqual(['JuxHomepage/Sections', 'UserItems/Resume']);
+        expect(rows.slice(1)).toEqual([held['jux.native.watchlist#1'], held['jux.genre|Comedy']]);
+
+        await containers[1].fetchData();
+        expect(routes(api).filter((r) => r === 'JuxHomepage/Section/jux.native.watchlist')).toHaveLength(1);
+
+        const back = client({ rows: held });
+        const again = await mount(back);
+        expect(routes(back)).toEqual(['UserItems/Resume', 'JuxHomepage/Section/jux.native.watchlist']);
+        expect(again.rows[2]).toEqual(held['jux.genre|Comedy']);
+    });
+
+    it('reads a carried row from the server when it is first read more than 10 s after the answer', async () => {
+        const api = client({ rows: held });
+        const elem = document.createElement('div');
+        await _loadPage(elem, api, 'u1', {}, 0);
+        vi.useFakeTimers({ now: Date.now() + 10001, toFake: ['Date'] });
+
+        await elem.querySelectorAll('.jux-items-container')[1].fetchData();
+
+        expect(routes(api)).toContain('JuxHomepage/Section/jux.native.watchlist');
+    });
+
+    it('sends the native rows of the first screen as soon as the answer arrives, and the rows read those', async () => {
+        const api = window.ApiClient = client({ rows: held });
+
+        _preloadHome(window);
+        await settle();
+        expect(routes(api)).toEqual(['JuxHomepage/Sections', 'UserItems/Resume']);
+
+        const { rows } = await mount(api);
+
+        expect(routes(api)).toEqual(['JuxHomepage/Sections', 'UserItems/Resume']);
+        expect(rows[0]).toEqual({ Items: [{ Id: 'UserItems/Resume' }] });
+    });
+
+    it('marks the request, its answer and the loadSections call for the bench', async () => {
+        const mark = vi.spyOn(performance, 'mark');
+        const api = window.ApiClient = client();
+
+        _preloadHome(window);
+        await settle();
+        await window.JUXHomepage.loadSections(document.createElement('div'), api, {}, {});
+
+        expect(mark.mock.calls.map((call) => call[0])).toEqual(['jux:sections-sent', 'jux:sections-arrived', 'jux:loadsections']);
+        mark.mockRestore();
     });
 });

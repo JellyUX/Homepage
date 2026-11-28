@@ -5,7 +5,7 @@ namespace Jellyfin.Plugin.JuxHomepage.Widgets;
 /// <summary>
 /// Thread-safe per-user session cache for the home screen widget layout.
 /// Caches the list of <see cref="WidgetDescriptor"/> that passed MinItems filtering so that
-/// <see cref="WidgetService.GetWidgetsForUser"/> avoids re-querying every widget on each page load.
+/// <see cref="WidgetService.GetWidgetsForUser(Guid, int, string?, CancellationToken)"/> avoids re-querying every widget on each page load.
 /// Entries expire a fixed TTL after they were built (see <see cref="CacheConfig.SessionTtlMinutes"/>):
 /// reading an entry does not extend it (F-02). An expired entry is still returned, marked expired, so
 /// the caller can serve it while it rebuilds the layout in the background (PERF-01). Clearing or

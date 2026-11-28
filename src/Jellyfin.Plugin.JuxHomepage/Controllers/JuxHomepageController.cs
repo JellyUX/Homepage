@@ -183,6 +183,10 @@ public class JuxHomepageController : ControllerBase
     /// The requested language code (e.g. "fr"), sourced client-side from
     /// <c>document.documentElement.lang</c>. Null defaults to English.
     /// </param>
+    /// <param name="include">
+    /// <c>rows</c> adds to the first page the first page of the sections the server already holds
+    /// (<see cref="SectionsPage.Rows"/>, DR-034); anything else answers the layout alone.
+    /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A <see cref="SectionsPage"/>: the page's descriptors and whether a later page exists.</returns>
     [HttpGet("Sections")]
@@ -193,6 +197,7 @@ public class JuxHomepageController : ControllerBase
         [FromQuery] Guid userId,
         [FromQuery] int page = 0,
         [FromQuery] string? lang = null,
+        [FromQuery] string? include = null,
         CancellationToken cancellationToken = default)
     {
         var (resolvedUserId, isCaller) = await _requestUsers.ResolveAsync(HttpContext, userId).ConfigureAwait(false);
@@ -217,7 +222,7 @@ public class JuxHomepageController : ControllerBase
         }
 
         var sectionsPage = await _widgetService
-            .GetWidgetsForUser(userId, page, language, cancellationToken)
+            .GetWidgetsForUser(userId, page, language, string.Equals(include, "rows", StringComparison.OrdinalIgnoreCase), cancellationToken)
             .ConfigureAwait(false);
 
         return Ok(sectionsPage);

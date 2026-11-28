@@ -40,6 +40,19 @@ internal static class TestWidgetServices
             stored ?? NewStore(new InMemoryFileSystem()),
             storedReader ?? new StoredSectionReader(Mock.Of<ILibraryManager>(), Mock.Of<IUserManager>(), Mock.Of<IDtoService>()));
 
+    /// <summary>Returns a service with no widget and no configuration, for a test that only needs one to exist.</summary>
+    public static WidgetService CreateEmpty(SessionCache sessionCache, SectionResultCache sectionResults)
+    {
+        var registry = new WidgetRegistry();
+        var resolver = new WidgetLayoutResolver(
+            registry,
+            Mock.Of<IUserConfigurationStore>(),
+            new Jellyfin.Plugin.JuxHomepage.Localization.LocalizationService(new Dictionary<string, IReadOnlyDictionary<string, string>>()),
+            () => null,
+            NullLogger<WidgetLayoutResolver>.Instance);
+        return Create(registry, sessionCache, resolver, () => null, sectionResults: sectionResults);
+    }
+
     /// <summary>Returns a store of home screens over <paramref name="fileSystem"/>.</summary>
     public static StoredHomeScreens NewStore(IFileSystem fileSystem, TimeProvider? timeProvider = null, ILogger<StoredHomeScreens>? logger = null) =>
         new("/data/jux", fileSystem, timeProvider ?? TimeProvider.System, logger ?? NullLogger<StoredHomeScreens>.Instance);

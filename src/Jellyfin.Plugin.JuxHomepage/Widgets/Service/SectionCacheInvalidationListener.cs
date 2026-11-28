@@ -33,6 +33,7 @@ public sealed class SectionCacheInvalidationListener : IHostedService, IDisposab
     private readonly ITaskManager _taskManager;
     private readonly ScoringService _scoring;
     private readonly StoredHomeScreens _stored;
+    private readonly WidgetService _widgets;
     private readonly LibraryChangeBatcher _libraryChanges;
     private readonly ILogger<SectionCacheInvalidationListener> _logger;
 
@@ -46,6 +47,7 @@ public sealed class SectionCacheInvalidationListener : IHostedService, IDisposab
     /// <param name="taskManager">Jellyfin task manager, which tells when a library scan runs.</param>
     /// <param name="scoring">The scoring, whose new snapshot makes the user's personalized pages out of date.</param>
     /// <param name="stored">The stored home screens, whose personalized rows a new snapshot makes due again (DR-033).</param>
+    /// <param name="widgets">The layouts, rebuilt when a watch state change can bring back a direct row they left out.</param>
     /// <param name="timeProvider">Time source of the quiet delay between library changes.</param>
     /// <param name="logger">Logger.</param>
     public SectionCacheInvalidationListener(
@@ -56,6 +58,7 @@ public sealed class SectionCacheInvalidationListener : IHostedService, IDisposab
         ITaskManager taskManager,
         ScoringService scoring,
         StoredHomeScreens stored,
+        WidgetService widgets,
         TimeProvider timeProvider,
         ILogger<SectionCacheInvalidationListener> logger)
     {
@@ -66,6 +69,7 @@ public sealed class SectionCacheInvalidationListener : IHostedService, IDisposab
         _taskManager = taskManager;
         _scoring = scoring;
         _stored = stored;
+        _widgets = widgets;
         _logger = logger;
         _libraryChanges = new LibraryChangeBatcher(cache.ClearSources, timeProvider, logger);
     }
@@ -108,6 +112,7 @@ public sealed class SectionCacheInvalidationListener : IHostedService, IDisposab
             }
 
             _cache.MarkStale(e.UserId, IsDirect);
+            _widgets.WatchStateChanged(e.UserId);
         });
 
     /// <summary>

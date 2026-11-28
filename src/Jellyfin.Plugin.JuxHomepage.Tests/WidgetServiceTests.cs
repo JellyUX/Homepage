@@ -879,15 +879,121 @@ public sealed class WidgetServiceTests : IDisposable
         Assert.All(last!.Items, item => Assert.Equal("read 3", item.Name));
     }
 
+    // -------------------------------------------------------------------------
+    // Grouped answer (PERF-09, DR-034): Sections?include=rows carries the first page of the rows already
+    // kept in memory, and never reads a widget for the others
+    // -------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Sections_WithRows_CarriesTheFirstPageTheProbeKept()
+    {
+        var payloads = new List<WidgetPayload>();
+        var service = BuildService([MakeSectionWidget("grouped", payloads)], [new WidgetConfig { WidgetType = "grouped", Enabled = true, MinItems = 1, MaxItems = 7 }]);
+        var userId = Guid.NewGuid();
+
+        var page = await service.GetWidgetsForUser(userId, page: 0, lang: "en", includeRows: true, CancellationToken.None);
+        var descriptor = Assert.Single(page.Sections);
+        var section = await service.GetWidgetItems(userId, descriptor.WidgetType, descriptor.AdditionalData, descriptor.SectionKey, 0, descriptor.MaxItems, CancellationToken.None);
+
+        var row = Assert.Single(page.Rows!);
+        Assert.Equal(WidgetService.RowKeyOf(descriptor), row.Key);
+        Assert.Equal(7, row.Value.Items.Count);
+        Assert.Same(section, row.Value);
+        Assert.Single(payloads);
+    }
+
+    [Fact]
+    public async Task Sections_WithoutRows_AnswersAsBefore()
+    {
+        var service = BuildService([MakeSectionWidget("plain", [])], [new WidgetConfig { WidgetType = "plain", Enabled = true, MinItems = 1 }]);
+        var userId = Guid.NewGuid();
+
+        var plain = await service.GetWidgetsForUser(userId, page: 0, lang: "en", CancellationToken.None);
+        var laterPage = await service.GetWidgetsForUser(userId, page: 1, lang: "en", includeRows: true, CancellationToken.None);
+
+        Assert.Null(plain.Rows);
+        Assert.Null(laterPage.Rows);
+        Assert.DoesNotContain("Rows", System.Text.Json.JsonSerializer.Serialize(plain), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Sections_WithRows_LeavesOutARowNotKeptOrStale_AndReadsNoWidget()
+    {
+        var payloads = new List<WidgetPayload>();
+        var service = BuildService(
+            [MakeSectionWidget("replaced", payloads), MakeSectionWidget("stale", payloads), MakeSectionWidget("kept", payloads)],
+            [
+                new WidgetConfig { WidgetType = "replaced", Enabled = true, MinItems = 1, MaxItems = 7, Order = 0 },
+                new WidgetConfig { WidgetType = "stale", Enabled = true, MinItems = 1, MaxItems = 7, Order = 1 },
+                new WidgetConfig { WidgetType = "kept", Enabled = true, MinItems = 1, MaxItems = 7, Order = 2 }
+            ]);
+        var userId = Guid.NewGuid();
+        var sections = (await service.GetWidgetsForUser(userId, page: 0, lang: "en", CancellationToken.None)).Sections;
+        // Another page of the first row replaces the one the probe kept; the second row is marked stale (a playback end).
+        await service.GetWidgetItems(userId, "replaced", null, sections[0].SectionKey, 3, 4, CancellationToken.None);
+        _sectionResults[^1].MarkStale(userId, type => false);
+        await service.GetWidgetItems(userId, "kept", null, sections[2].SectionKey, 0, 7, CancellationToken.None);
+        await service.WhenIdleForTesting();
+        var reads = payloads.Count;
+
+        var page = await service.GetWidgetsForUser(userId, page: 0, lang: "en", includeRows: true, CancellationToken.None);
+
+        Assert.Equal([WidgetService.RowKeyOf(sections[2])], page.Rows!.Keys);
+        Assert.Equal(reads, payloads.Count);
+    }
+
+    [Fact]
+    public async Task Sections_WithRows_LeavesOutNativelyReadRowsAndRowsPastTheFirstScreen()
+    {
+        var payloads = new List<WidgetPayload>();
+        var widgets = Enumerable.Range(0, WidgetService.FirstScreenRows + 2)
+            .Select(i => MakeSectionWidget($"row{i}", payloads, readNatively: i == 1))
+            .ToArray();
+        var rows = widgets.Select((w, i) => new WidgetConfig { WidgetType = w.WidgetType, Enabled = true, MinItems = 1, MaxItems = 7, Order = i }).ToArray();
+        var service = BuildService(widgets, rows);
+        var userId = Guid.NewGuid();
+        // A natively read row keeps no probed page; one read through the Section route is kept, and still left out.
+        await service.GetWidgetsForUser(userId, page: 0, lang: "en", CancellationToken.None);
+        await service.GetWidgetItems(userId, "row1", null, null, 0, 7, CancellationToken.None);
+
+        var page = await service.GetWidgetsForUser(userId, page: 0, lang: "en", includeRows: true, CancellationToken.None);
+
+        var expected = page.Sections.Take(WidgetService.FirstScreenRows).Where(d => d.WidgetType != "row1").Select(WidgetService.RowKeyOf);
+        Assert.Equal(expected, page.Rows!.Keys);
+    }
+
+    [Fact]
+    public async Task Sections_WithRows_LeavesOutARowWhoseProjectionFails()
+    {
+        var failing = new Mock<IWidget>();
+        failing.Setup(w => w.WidgetType).Returns("failing");
+        failing.Setup(w => w.DefaultDisplayName).Returns("failing");
+        failing.Setup(w => w.Resolve(It.IsAny<Guid>(), It.IsAny<WidgetInstanceConfig>(), It.IsAny<int>())).Returns(() => failing.Object);
+        failing.Setup(w => w.GetDescriptor()).Returns(new WidgetDescriptor { WidgetType = "failing" });
+        failing.Setup(w => w.GetItemsAsync(It.IsAny<WidgetPayload>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => WidgetResult.Defer(3, 3, () => throw new InvalidOperationException("projection")));
+        var service = BuildService(
+            [failing.Object, MakeSectionWidget("sound", [])],
+            [
+                new WidgetConfig { WidgetType = "failing", Enabled = true, MinItems = 1, MaxItems = 7, Order = 0 },
+                new WidgetConfig { WidgetType = "sound", Enabled = true, MinItems = 1, MaxItems = 7, Order = 1 }
+            ]);
+
+        var page = await service.GetWidgetsForUser(Guid.NewGuid(), page: 0, lang: "en", includeRows: true, CancellationToken.None);
+
+        Assert.Equal(2, page.Sections.Count);
+        Assert.Equal([WidgetService.RowKeyOf(page.Sections[1])], page.Rows!.Keys);
+    }
+
     /// <summary>A widget returning up to 10 items per read, each named after the read that produced it.</summary>
-    private static IWidget MakeSectionWidget(string widgetType, List<WidgetPayload> payloads)
+    private static IWidget MakeSectionWidget(string widgetType, List<WidgetPayload> payloads, bool readNatively = false)
     {
         var widget = new Mock<IWidget>();
         widget.Setup(w => w.WidgetType).Returns(widgetType);
         widget.Setup(w => w.DefaultDisplayName).Returns(widgetType);
         widget.Setup(w => w.Resolve(It.IsAny<Guid>(), It.IsAny<WidgetInstanceConfig>(), It.IsAny<int>()))
             .Returns(() => widget.Object);
-        widget.Setup(w => w.GetDescriptor()).Returns(new WidgetDescriptor { WidgetType = widgetType });
+        widget.Setup(w => w.GetDescriptor()).Returns(new WidgetDescriptor { WidgetType = widgetType, ReadNatively = readNatively });
         widget.Setup(w => w.GetItemsAsync(It.IsAny<WidgetPayload>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((WidgetPayload p, CancellationToken _) =>
             {

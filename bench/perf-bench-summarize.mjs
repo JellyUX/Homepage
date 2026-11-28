@@ -49,6 +49,7 @@ function flatHome(run) {
     v['injected.homepageFiles'] = homepageAssets.length; v['injected.homepageBytes'] = homepageAssets.reduce((a, r) => a + r.bytes, 0);
     v['injected.kefintweaksFiles'] = ktAssets.length; v['injected.kefintweaksBytes'] = ktAssets.reduce((a, r) => a + r.bytes, 0);
     for (const [k, x] of Object.entries(h.chain || {})) { v[`chain.${k}`] = x; }
+    for (const [k, x] of Object.entries(h.hook || {})) { if (k !== 'lang') { v[`hook.${k}`] = x; } }
     if (run.back) {
         v['back.firstSectionMs'] = run.back.firstSectionMs; v['back.allSectionsMs'] = run.back.allSectionsMs;
         v['back.requestsLocal'] = run.back.net.list.filter((r) => !r.url.startsWith('http')).length;
@@ -115,7 +116,7 @@ export function summarizeSeries(dir) {
             console.log(`| ${k}${/bytes|Bytes/.test(k) ? ' (KiB)' : ''} | ${f(c.median)} | ${tail(c, f)} | ${f(w.median)} | ${tail(w, f)} | ${c.n} / ${w.n} |`);
         }
         for (const [k, arr] of Object.entries(set.mem)) { const s = stats(arr); console.log(`| mem.${k} (MiB) | ${f1(s.median)} | ${tail(s, f1)} | | | ${s.n} |`); }
-        console.log('\nchain.* : ms depuis le début de la navigation (Resource Timing) ; chain.loadSectionsCallEstMs est une estimation (début de la 1re requête Sections ou UserViews après le chunk, sinon fin du chunk : chain.loadSectionsCallFromChunk = 1), aucune marque dans le produit.');
+        console.log('\nchain.* : ms depuis le début de la navigation (Resource Timing) ; chain.loadSectionsCallEstMs est une estimation (début de la 1re requête Sections ou UserViews après le chunk, sinon fin du chunk : chain.loadSectionsCallFromChunk = 1). chain.sectionsAheadMs : avance de la réponse Sections sur l\'appel de loadSections (négatif = arrivée après), lue des marques du produit quand chain.sectionsAheadFromMarks = 1, sinon estimée. hook.* : 1re image où ApiClient, l\'utilisateur, la langue de la page et le script JellyUX sont visibles.');
         const inj = (k) => stats(set.cold.map((v) => v[k])).median;
         console.log(`Octets injectés (froid, médiane, BENCH-01) : Homepage ${kib(inj('injected.homepageBytes'))} KiB en ${f0(inj('injected.homepageFiles'))} fichiers / KefinTweaks ${kib(inj('injected.kefintweaksBytes'))} KiB en ${f0(inj('injected.kefintweaksFiles'))} fichiers`);
         const rows = matchManifest(targetOf(load('fingerprint.json')), rowLabels(set));

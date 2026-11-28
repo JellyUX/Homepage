@@ -24,7 +24,7 @@ public sealed class RouteContractTests
         "GET | JuxHomepage/Rewards/Search/Category | query:FromQuery | RequiresElevation | Task<ActionResult<IReadOnlyList<AdminWidgetValue>>> | 200",
         "GET | JuxHomepage/Rewards/Search/Ceremony | query:FromQuery | RequiresElevation | Task<ActionResult<IReadOnlyList<AdminWidgetValue>>> | 200",
         "GET | JuxHomepage/Section/{widgetType} | widgetType:FromRoute,userId:FromQuery,additionalData:FromQuery,sectionKey:FromQuery,startIndex:FromQuery,limit:FromQuery | authenticated | Task<ActionResult<WidgetResult>> | 200,403,404",
-        "GET | JuxHomepage/Sections | userId:FromQuery,page:FromQuery,lang:FromQuery | authenticated | Task<ActionResult<SectionsPage>> | 200,403",
+        "GET | JuxHomepage/Sections | userId:FromQuery,page:FromQuery,lang:FromQuery,include:FromQuery | authenticated | Task<ActionResult<SectionsPage>> | 200,403",
         "GET | JuxHomepage/SeriesProgress/Items | userId:FromQuery,sortBy:FromQuery,sortOrder:FromQuery,searchTerm:FromQuery,startIndex:FromQuery,limit:FromQuery | authenticated | Task<ActionResult<SeriesProgressResult>> | 200,403",
         "GET | JuxHomepage/Statistics | userId:FromQuery | authenticated | Task<ActionResult<WatchingStatistics>> | 200,403",
         "GET | JuxHomepage/TMDb/Countries |  | RequiresElevation | Task<ActionResult<IReadOnlyList<AdminWidgetValue>>> | 200",

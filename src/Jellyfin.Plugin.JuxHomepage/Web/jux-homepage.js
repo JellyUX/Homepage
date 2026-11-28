@@ -23,6 +23,7 @@
                 return _fallback(self, elem, apiClient, user, userSettings);
             }
 
+            _mark('jux:loadsections');
             return _renderHome(self, elem, apiClient, user, userSettings);
         },
 
@@ -62,6 +63,116 @@
 
     function _rowKey(descriptor) {
         return descriptor.SectionKey || descriptor.WidgetType + '|' + (descriptor.AdditionalData || '');
+    }
+
+    // -------------------------------------------------------------------------
+    // Home read ahead of loadSections (PERF-09, DR-034)
+    // -------------------------------------------------------------------------
+
+    // This script runs about 250 ms before Jellyfin knows the signed-in user, and Jellyfin calls
+    // loadSections 50 to 100 ms after that (measured on 10.11.11 and 12.3). The first Sections page is asked
+    // for as soon as the user is known, with the first page of the rows the server already holds
+    // (include=rows), so the layout and those rows are in memory when loadSections runs; the native rows of
+    // the first screen are sent when that answer arrives. Jellyfin raises no event when the user becomes
+    // known: the user is looked for every PRELOAD_STEP_MS, on the home route only, for PRELOAD_WAIT_MS at
+    // most. Nothing read ahead is used after AHEAD_MS: a row then reads the server as it always did (V17).
+    var FIRST_SCREEN_ROWS = 6;
+    var PRELOAD_STEP_MS = 20;
+    var PRELOAD_WAIT_MS = 10000;
+    var AHEAD_MS = 10000;
+    var HOME_LANG_KEY = 'jux-home-lang:';
+    var _preload = null;
+
+    // Read by the bench (bench/perf-bench-browser.mjs, timed chain); one mark of each name is kept.
+    function _mark(name) {
+        try {
+            performance.clearMarks(name);
+            performance.mark(name);
+        } catch (e) {
+            // A browser without User Timing places no mark.
+        }
+    }
+
+    // The page language is set before the user's own display language is known, so the home page is asked
+    // for ahead in the language its last loadSections of this user read it in.
+    function _homeLang(userId) {
+        try {
+            return window.localStorage.getItem(HOME_LANG_KEY + userId);
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function _keepHomeLang(userId, lang) {
+        try {
+            window.localStorage.setItem(HOME_LANG_KEY + userId, lang);
+        } catch (e) {
+            // Storage blocked: the next visit asks in the page language.
+        }
+    }
+
+    function _readSections(apiClient, userId, page, lang) {
+        var params = { userId: userId, page: page, lang: lang };
+        if (page !== 0) {
+            return window.JuxCore.fetchWithTimeout(apiClient, apiClient.getUrl('JuxHomepage/Sections', params));
+        }
+        params.include = 'rows';
+        _mark('jux:sections-sent');
+        return window.JuxCore.fetchWithTimeout(apiClient, apiClient.getUrl('JuxHomepage/Sections', params)).then(function (response) {
+            _mark('jux:sections-arrived');
+            return response;
+        });
+    }
+
+    // The home route, or no route yet: Jellyfin then opens the home page of a signed-in user.
+    function _opensOnHome(win) {
+        var hash = (win.location.hash || '').toLowerCase();
+        return /^#?!?\/?$/.test(hash) || /^#!?\/home(\.html)?([/?&]|$)/.test(hash);
+    }
+
+    function _preloadHome(win) {
+        var started = Date.now();
+        (function wait() {
+            if (!_opensOnHome(win) || win.document.documentElement.classList.contains('layout-tv')) {
+                return;
+            }
+            var api = win.ApiClient;
+            var userId = api && typeof api.getCurrentUserId === 'function' ? api.getCurrentUserId() : null;
+            if (!userId) {
+                if (Date.now() - started < PRELOAD_WAIT_MS) {
+                    win.setTimeout(wait, PRELOAD_STEP_MS);
+                }
+                return;
+            }
+            if (win.JuxCore.isOffForUser()) {
+                return;
+            }
+            var lang = _homeLang(userId) || win.document.documentElement.lang || 'en';
+            var ahead = _preload = { userId: userId, lang: lang, at: Date.now(), rows: {} };
+            ahead.request = _readSections(api, userId, 0, lang);
+            ahead.request.then(function (response) {
+                if (_preload !== ahead || !response || response.Enabled === false) {
+                    return;
+                }
+                (response.Sections || []).slice(0, FIRST_SCREEN_ROWS).forEach(function (descriptor) {
+                    if (NATIVE_ROUTES[descriptor.WidgetType]) {
+                        var read = _makeFetchData(api, userId, descriptor)();
+                        // Unhandled here only: the row that reads it handles its failure.
+                        read.catch(function () {});
+                        ahead.rows[_rowKey(descriptor)] = read;
+                    }
+                });
+            }).catch(function () {
+                // loadSections reads the page itself.
+            });
+        })();
+    }
+
+    // The answer asked for ahead, once, when it is this user's, in this language, and recent.
+    function _takePreload(userId, lang) {
+        var ahead = _preload;
+        _preload = null;
+        return ahead && ahead.userId === userId && ahead.lang === lang && Date.now() - ahead.at < AHEAD_MS ? ahead : null;
     }
 
     // -------------------------------------------------------------------------
@@ -186,13 +297,25 @@
         var lang = document.documentElement.lang || 'en';
         var memory = _memoryOf(userId, lang);
         var kept = memory.pages[page];
-        var request = kept
-            ? Promise.resolve(kept)
-            : window.JuxCore.fetchWithTimeout(apiClient,
-                apiClient.getUrl('JuxHomepage/Sections', { userId: userId, page: page, lang: lang }));
+        var ahead = page === 0 ? _takePreload(userId, lang) : null;
+        var read = function () {
+            return _readSections(apiClient, userId, page, lang);
+        };
+        var request = kept ? Promise.resolve(kept) : (ahead ? ahead.request.catch(read) : read());
+        // The rows read for this mount: the native ones sent ahead, then the ones the answer carries.
+        var first = { at: Date.now(), rows: !kept && ahead ? ahead.rows : {} };
+        if (page === 0) {
+            _keepHomeLang(userId, lang);
+        }
         return request.then(function (response) {
             if (response && response.Enabled !== false) {
-                memory.pages[page] = response;
+                // Kept without its rows: on the way back a live row always reads the server (V17).
+                memory.pages[page] = response.Rows
+                    ? { Sections: response.Sections, HasMore: response.HasMore, Enabled: response.Enabled }
+                    : response;
+                Object.keys(response.Rows || {}).forEach(function (key) {
+                    first.rows[key] = response.Rows[key];
+                });
             }
             _clearSkeleton(elem);
             // The plugin was disabled after this page loaded: the layout comes back empty with
@@ -212,7 +335,7 @@
             }
 
             return _featuredScript(descriptors).then(function () {
-                return _buildPage(elem, apiClient, userId, userSettings, descriptors, memory);
+                return _buildPage(elem, apiClient, userId, userSettings, descriptors, memory, first);
             });
         }).catch(function (err) {
             console.error('[JellyUX] Sections fetch failed (page ' + page + '):', err);
@@ -225,11 +348,11 @@
         });
     }
 
-    function _buildPage(elem, apiClient, userId, userSettings, descriptors, memory) {
+    function _buildPage(elem, apiClient, userId, userSettings, descriptors, memory, first) {
         // A descriptor that throws loses its own section only (FIAB-08), never the whole page.
         var tasks = descriptors.map(function (descriptor) {
             try {
-                return _buildSection(elem, apiClient, userId, userSettings, descriptor, memory);
+                return _buildSection(elem, apiClient, userId, userSettings, descriptor, memory, first);
             } catch (err) {
                 console.error('[JellyUX] Section build failed (' + (descriptor && descriptor.WidgetType) + '):', err);
                 return null;
@@ -281,7 +404,7 @@
     // Section DOM building
     // -------------------------------------------------------------------------
 
-    function _buildSection(elem, apiClient, userId, userSettings, descriptor, memory) {
+    function _buildSection(elem, apiClient, userId, userSettings, descriptor, memory, first) {
         var api = window.JellyfinAPI;
         var sectionEl = document.createElement('div');
         sectionEl.className =
@@ -346,7 +469,7 @@
 
         var cardsHtml = _makeGetItemsHtml(descriptor, shapeFn, useEpisodeImages);
         itemsContainer._juxShape = SKELETON_SHAPES[descriptor.ViewMode];
-        itemsContainer.fetchData = _guardFetchData(_keptFetchData(_makeFetchData(apiClient, userId, descriptor), descriptor, memory), descriptor);
+        itemsContainer.fetchData = _guardFetchData(_keptFetchData(_makeFetchData(apiClient, userId, descriptor), descriptor, memory, first), descriptor);
         itemsContainer.getItemsHtml = _guardGetItemsHtml(cardsHtml);
         itemsContainer.parentContainer = sectionEl;
         itemsContainer.addEventListener('click', _onSectionRetry);
@@ -456,21 +579,26 @@
     }
 
     // The first read of a row in this mount paints the row kept in memory, if any; every read keeps
-    // what the server answered. Live rows (LIVE_ROWS) always read the server.
-    function _keptFetchData(fetchData, descriptor, memory) {
+    // what the server answered. Live rows (LIVE_ROWS) never read the memory. Otherwise the first read
+    // takes the row read for this mount (first: carried by the Sections answer or sent ahead of
+    // loadSections), within AHEAD_MS of that answer; one that failed is read again.
+    function _keptFetchData(fetchData, descriptor, memory, first) {
         if (!memory) {
             return fetchData;
         }
         var key = _rowKey(descriptor);
         var live = LIVE_ROWS.indexOf(descriptor.WidgetType) >= 0;
         var kept = live ? null : memory.rows[key];
+        var ahead = first ? first.rows[key] : null;
         return function () {
             var result = kept;
+            var read = ahead && Date.now() - first.at < AHEAD_MS ? Promise.resolve(ahead).catch(function () { return fetchData(); }) : null;
             kept = null;
+            ahead = null;
             if (result && _isFresh(memory)) {
                 return Promise.resolve(result);
             }
-            return fetchData().then(function (result) {
+            return (read || fetchData()).then(function (result) {
                 if (!live) {
                     memory.rows[key] = result;
                 }
@@ -786,6 +914,37 @@
         }
     }
 
+    // Exported for the Vitest suite only: `module` is undefined in a browser (TODO_V2.md 15.3).
+    if (typeof module !== 'undefined' && module.exports) {
+        module.exports = {
+            _seeAllTarget: _seeAllTarget,
+            _fallback: _fallback,
+            _isHomePage: _isHomePage,
+            _hasMorePages: _hasMorePages,
+            _setupLazyLoader: _setupLazyLoader,
+            _buildSection: _buildSection,
+            _renderHome: _renderHome,
+            _skeletonHtml: _skeletonHtml,
+            _makeFetchData: _makeFetchData,
+            _keptFetchData: _keptFetchData,
+            _loadPage: _loadPage,
+            _preloadHome: _preloadHome,
+            _takePreload: _takePreload,
+            _guardFetchData: _guardFetchData,
+            _guardGetItemsHtml: _guardGetItemsHtml
+        };
+    } else {
+        _preloadHome(window);
+    }
+})();
+
+// The stale chunk guard shares nothing with the home rendering above: a function of its own.
+(function () {
+    if (window.JUXHomepage.chunkGuard) {
+        return;
+    }
+    window.JUXHomepage.chunkGuard = true;
+
     // -------------------------------------------------------------------------
     // Stale chunk guard (TODO_V4.md 4.2, F-13)
     // -------------------------------------------------------------------------
@@ -1004,26 +1163,11 @@
         start();
     }
 
-    // Exported for the Vitest suite only: `module` is undefined in a browser (TODO_V2.md 15.3).
+    // Exported for the Vitest suite only, next to the exports above.
     if (typeof module !== 'undefined' && module.exports) {
-        module.exports = {
-            _seeAllTarget: _seeAllTarget,
-            _fallback: _fallback,
-            _isHomePage: _isHomePage,
-            _hasMorePages: _hasMorePages,
-            _setupLazyLoader: _setupLazyLoader,
-            _buildSection: _buildSection,
-            _renderHome: _renderHome,
-            _skeletonHtml: _skeletonHtml,
-            _makeFetchData: _makeFetchData,
-            _keptFetchData: _keptFetchData,
-            _loadPage: _loadPage,
-            _guardFetchData: _guardFetchData,
-            _guardGetItemsHtml: _guardGetItemsHtml,
-            _chunkState: _chunkState,
-            _repairStaleChunks: _repairStaleChunks,
-            _armChunkGuard: _armChunkGuard
-        };
+        module.exports._chunkState = _chunkState;
+        module.exports._repairStaleChunks = _repairStaleChunks;
+        module.exports._armChunkGuard = _armChunkGuard;
     } else {
         _armChunkGuard(window, document);
     }

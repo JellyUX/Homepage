@@ -157,10 +157,18 @@ test('PERF-02: a featured skeleton is as tall as its banner', async ({ page }) =
 // the section's answer is given one for its first movie, which the server answers 404.
 test('FIAB-03.a: a slide whose logo fails shows its title', async ({ page }) => {
     await withOnlyRow(featured('jux.local.top-rated', 'itemTypes', 'Movie'), async () => {
+        // The row comes from its own request, or in the Sections answer when the server holds it (DR-034).
+        const breakLogo = (row) => { row.Items[0].ImageTags = { ...row.Items[0].ImageTags, Logo: 'e2e-missing' }; };
         await page.route(/\/JuxHomepage\/Section\/jux\.local\.top-rated/, async (route) => {
             const response = await route.fetch();
             const body = await response.json();
-            body.Items[0].ImageTags = { ...body.Items[0].ImageTags, Logo: 'e2e-missing' };
+            breakLogo(body);
+            await route.fulfill({ response, json: body });
+        });
+        await page.route(/\/JuxHomepage\/Sections(\?|$)/, async (route) => {
+            const response = await route.fetch();
+            const body = await response.json();
+            Object.values(body.Rows ?? {}).filter((row) => row.Items?.length > 0).forEach(breakLogo);
             await route.fulfill({ response, json: body });
         });
         const logos = [];
