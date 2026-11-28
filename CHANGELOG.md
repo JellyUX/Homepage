@@ -1,3 +1,10 @@
+## [2.20.0](https://github.com/JellyUX/Homepage/compare/v2.19.0...v2.20.0) (2026-11-28)
+
+### Features
+
+* **web:** show a JellyUX tab at once from a first page read ahead ([1936793](https://github.com/JellyUX/Homepage/commit/19367933f37a8321271c7e5502cc15e4e2d6a9ff))
+* **widgets:** read the home page ahead, with the rows the server already holds ([2be0e1f](https://github.com/JellyUX/Homepage/commit/2be0e1faaceadacf4367379a2ad57ec69e855fe8))
+
 ## [2.19.0](https://github.com/JellyUX/Homepage/compare/v2.18.3...v2.19.0) (2026-11-04)
 
 ### Features
