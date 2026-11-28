@@ -83,6 +83,16 @@ internal sealed class FailingFileSystem : IFileSystem
         _inner.CreateDirectory(path);
     }
 
+    public void DeleteDirectory(string path)
+    {
+        if (FailWrites)
+        {
+            throw new IOException("The directory is being used by another process.");
+        }
+
+        _inner.DeleteDirectory(path);
+    }
+
     public bool DirectoryExists(string path) => _inner.DirectoryExists(path);
 
     public IReadOnlyList<string> GetFiles(string path, string searchPattern, SearchOption searchOption) => _inner.GetFiles(path, searchPattern, searchOption);

@@ -39,8 +39,8 @@ export function summarizeReport(report) {
 }
 
 // The translation key of a refusal of the server (ImportedListError.Error), by its stable code.
-export function listErrorKey(code) {
-    return 'admin.list.error.' + (/^[A-Za-z]+$/.test(code || '') ? code : 'Other');
+export function listErrorKey(code, prefix) {
+    return (prefix || 'admin.list.error.') + (/^[A-Za-z]+$/.test(code || '') ? code : 'Other');
 }
 
 function el(tag, className, text) {
@@ -55,6 +55,15 @@ function button(className, label) {
     node.type = 'button';
     node.appendChild(el('span', '', label));
     return node;
+}
+
+// Hands a file the server sent to the browser, to be saved under a name.
+function saveBlob(blob, name) {
+    var link = el('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = name;
+    link.click();
+    URL.revokeObjectURL(link.href);
 }
 
 function listIdOf(self, w) {
@@ -87,30 +96,33 @@ function countsText(self, matching) {
 }
 
 function listActionsHtml(self, i) {
-    var html = '<div class="jux-list-actions">';
+    var html = '<div class="jux-admin-list-actions">';
     [['correct', 'admin.list.correct'], ['match', 'admin.list.match'], ['replace', 'admin.list.replace'], ['download', 'admin.list.download']].forEach(function (action) {
-        html += '<button type="button" class="emby-button raised jux-list-btn-' + action[0] + '" data-index="' + i + '"><span>' + self.escHtml(self.t(action[1])) + '</span></button>';
+        html += '<button type="button" class="emby-button raised jux-admin-list-btn-' + action[0] + '" data-index="' + i + '"><span>' + self.escHtml(self.t(action[1])) + '</span></button>';
     });
-    html += '<input type="file" accept=".csv,text/csv" class="jux-list-replace-file" data-index="' + i + '" hidden';
+    html += '<input type="file" accept=".csv,text/csv" class="jux-admin-list-replace-file" data-index="' + i + '" hidden';
     html += ' aria-label="' + self.escHtml(self.t('admin.list.replace')) + '" />';
     return html + '</div>';
 }
 
 function listBlockHtml(self, w, i) {
     var list = self._lists[listIdOf(self, w)];
-    var html = '<div class="jux-list-file">';
-    if (!list) {
+    var html = '<div class="jux-admin-list-file">';
+    if (!list && self._listsUnread && listIdOf(self, w)) {
+        // The lists could not be read: no file input, which would make a second list beside the first.
+        html += '<p class="jux-admin-list-status">' + self.escHtml(self.t('admin.list.error.Other')) + '</p>';
+    } else if (!list) {
         html += '<div class="inputContainer">';
         html += '<label class="inputLabel inputLabelUnfocused" for="listFile_' + i + '">' + self.escHtml(self.t('admin.list.file.label')) + '</label>';
-        html += '<input id="listFile_' + i + '" type="file" accept=".csv,text/csv" class="jux-list-upload" data-index="' + i + '" />';
+        html += '<input id="listFile_' + i + '" type="file" accept=".csv,text/csv" class="jux-admin-list-upload" data-index="' + i + '" />';
         html += '</div>';
         html += '<div class="fieldDescription jux-admin-field-error" id="listRequired_' + i + '" style="display:none;">' + self.escHtml(self.t('admin.list.error.NoFile')) + '</div>';
     } else {
-        html += '<p class="jux-list-status">' + self.escHtml(statusText(self, list)) + '</p>';
-        html += '<p class="jux-list-counts" id="listCounts_' + i + '" role="status">' + self.escHtml(countsText(self, list.Matching)) + '</p>';
+        html += '<p class="jux-admin-list-status">' + self.escHtml(statusText(self, list)) + '</p>';
+        html += '<p class="jux-admin-list-counts" id="listCounts_' + i + '" role="status">' + self.escHtml(countsText(self, list.Matching)) + '</p>';
         html += listActionsHtml(self, i);
     }
-    html += '<div class="fieldDescription jux-admin-field-error jux-list-error" id="listError_' + i + '" role="alert" hidden></div>';
+    html += '<div class="fieldDescription jux-admin-field-error jux-admin-list-error" id="listError_' + i + '" role="alert" hidden></div>';
     return html + '</div>';
 }
 
@@ -120,12 +132,12 @@ EDITORS.importedlist = {
         var html = nameFieldHtml(self, w, i, defaultName) + listBlockHtml(self, w, i);
         html += '<div class="inputContainer">';
         html += '<label class="inputLabel inputLabelUnfocused" for="listOrder_' + i + '">' + self.escHtml(self.t('admin.list.order.label')) + '</label>';
-        html += selectHtml(self, 'listOrder_' + i, 'jux-list-order', orderOptions(self), currentOrder(self, w));
+        html += selectHtml(self, 'listOrder_' + i, 'jux-admin-list-order', orderOptions(self), currentOrder(self, w));
         return html + '</div>';
     },
     read: function (self, card, w) {
         var params = [{ Key: 'value', Value: listIdOf(self, w) }];
-        var orderEl = card.querySelector('.jux-list-order');
+        var orderEl = card.querySelector('.jux-admin-list-order');
         var order = orderEl ? orderEl.value : currentOrder(self, w);
         if (order !== 'list') {
             params.push({ Key: 'order', Value: 'sort' });
@@ -138,13 +150,13 @@ EDITORS.importedlist = {
 
 // The members of the page that deal with the imported lists, merged into the page object.
 export function listsTab(view, byId) {
-    function request(method, route, body) {
+    function request(method, route, body, fileType) {
         var headers = { Authorization: 'MediaBrowser Token="' + ApiClient.accessToken() + '"' };
         if (body !== undefined && !(body instanceof Blob)) {
             headers['Content-Type'] = 'application/json';
             body = JSON.stringify(body);
         } else if (body) {
-            headers['Content-Type'] = 'text/csv';
+            headers['Content-Type'] = fileType || 'text/csv';
         }
         return window.fetch(ApiClient.getUrl('JuxHomepage/' + route), { method: method, headers: headers, body: body });
     }
@@ -164,6 +176,7 @@ export function listsTab(view, byId) {
         _listDeletions: {},
         _listDialog: null,
         _listsBound: false,
+        _listsUnread: false,
 
         isImportedList: function (widgetType) {
             return widgetType === LIST_TYPE;
@@ -179,7 +192,11 @@ export function listsTab(view, byId) {
             return ApiClient.getJSON(ApiClient.getUrl('JuxHomepage/Lists')).then(function (lists) {
                 self._lists = {};
                 (lists || []).forEach(function (list) { self._lists[list.Id] = list; });
-            }).catch(function () { self._lists = {}; });
+                self._listsUnread = false;
+            }).catch(function () {
+                self._lists = {};
+                self._listsUnread = true;
+            });
         },
 
         // A list row cannot be saved before its file was sent.
@@ -223,6 +240,8 @@ export function listsTab(view, byId) {
             return (known ? request('PUT', 'Lists/' + known.Id + '/Source', file) : request('POST', 'Lists', file)).then(answer).then(function (list) {
                 self.readDomIntoState();
                 self._lists[list.Id] = list;
+                // A section without a name of its own takes the name of its list, as a row takes the label of its value.
+                if (!known && !row.CustomDisplayName && list.Name) { row.CustomDisplayName = list.Name; }
                 row.ExtraParams = [{ Key: 'value', Value: list.Id }].concat(row.ExtraParams.filter(function (p) { return p.Key !== 'value'; }));
                 self.renderWidgets();
                 self.watchList(list.Id, POLL_TRIES);
@@ -246,11 +265,7 @@ export function listsTab(view, byId) {
                 if (!response.ok) { throw new Error('Other'); }
                 return response.blob();
             }).then(function (blob) {
-                var link = el('a');
-                link.href = URL.createObjectURL(blob);
-                link.download = (list.Name || 'list') + '.csv';
-                link.click();
-                URL.revokeObjectURL(link.href);
+                saveBlob(blob, (list.Name || 'list') + '.csv');
             }).catch(function (err) { self.showListError(index, err.message); });
         },
 
@@ -272,18 +287,27 @@ export function listsTab(view, byId) {
                 self.removeListRow(index, false);
                 return;
             }
-            var dialog = el('dialog', 'jux-list-dialog jux-list-confirm');
-            var title = el('h3', 'jux-list-dialog-title', self.t('admin.list.delete.title'));
+            self.askInDialog('admin.list.delete.', [['yes', true], ['no', false], ['cancel', null]], function (deleteCollection) {
+                self.removeListRow(index, deleteCollection);
+            });
+        },
+
+        // Asks a question in a window: its title and text are the keys under a prefix, each choice a button
+        // named by its key; a choice whose value is null only closes the window.
+        askInDialog: function (prefix, choices, onChoice) {
+            var self = this;
+            var dialog = el('dialog', 'jux-admin-list-dialog jux-admin-list-confirm');
+            var title = el('h3', 'jux-admin-list-dialog-title', self.t(prefix + 'title'));
             title.id = 'juxListConfirmTitle';
             dialog.setAttribute('aria-labelledby', title.id);
             dialog.appendChild(title);
-            dialog.appendChild(el('p', '', self.t('admin.list.delete.text')));
-            var actions = el('div', 'jux-list-actions');
-            [['yes', true], ['no', false], ['cancel', null]].forEach(function (choice) {
-                var choiceButton = button('jux-list-confirm-' + choice[0], self.t('admin.list.delete.' + choice[0]));
+            dialog.appendChild(el('p', '', self.t(prefix + 'text')));
+            var actions = el('div', 'jux-admin-list-actions');
+            choices.forEach(function (choice) {
+                var choiceButton = button('jux-admin-list-confirm-' + choice[0], self.t(prefix + choice[0]));
                 choiceButton.addEventListener('click', function () {
                     dialog.close();
-                    if (choice[1] !== null) { self.removeListRow(index, choice[1]); }
+                    if (choice[1] !== null) { onChoice(choice[1]); }
                 });
                 actions.appendChild(choiceButton);
             });
@@ -291,6 +315,42 @@ export function listsTab(view, byId) {
             dialog.addEventListener('close', function () { dialog.remove(); });
             view.appendChild(dialog);
             dialog.showModal();
+        },
+
+        // ---- The export and the import of everything the plugin keeps (Settings tab).
+
+        showDataError: function (code) {
+            var error = byId('juxDataError');
+            error.textContent = code ? this.t(listErrorKey(code, 'admin.data.error.')) : '';
+            error.hidden = !code;
+        },
+
+        exportData: function () {
+            var self = this;
+            self.showDataError('');
+            return request('GET', 'Admin/Export').then(function (response) {
+                if (!response.ok) { throw new Error('Other'); }
+                var name = /filename="?([^";]+)/.exec((response.headers && response.headers.get('Content-Disposition')) || '');
+                return response.blob().then(function (blob) { saveBlob(blob, name ? name[1] : 'jellyux-homepage.zip'); });
+            }).catch(function (err) { self.showDataError(err.message); });
+        },
+
+        // Replaces what the server keeps by the content of a file, once the administrator confirmed it;
+        // the page is then loaded again from the server.
+        importData: function (file) {
+            var self = this;
+            if (!file) { return; }
+            self.showDataError('');
+            self.askInDialog('admin.data.import.', [['yes', true], ['cancel', null]], function () {
+                Dashboard.showLoadingMsg();
+                request('POST', 'Admin/Import', file, 'application/zip').then(answer).then(function () {
+                    self._listDeletions = {};
+                    self.loadConfig();
+                }).catch(function (err) {
+                    Dashboard.hideLoadingMsg();
+                    self.showDataError(err.message);
+                });
+            });
         },
 
         // After a save: deletes the lists whose section was removed and is not back on the page.
@@ -303,7 +363,10 @@ export function listsTab(view, byId) {
                 return request('DELETE', 'Lists/' + id + '?deleteCollection=' + (pending[id] ? 'true' : 'false')).then(answer).then(function () {
                     delete self._lists[id];
                 }).catch(function (err) {
+                    // Kept for the next save, and said: the choice about the collection was not carried out.
                     console.error('[JellyUX Config] List ' + id + ' was not deleted:', err);
+                    self._listDeletions[id] = pending[id];
+                    self.showDataError(err.message === 'Refused' ? 'CollectionRefused' : 'ListNotDeleted');
                 });
             }));
         },
@@ -313,21 +376,21 @@ export function listsTab(view, byId) {
         openListDialog: function (index) {
             var self = this;
             var list = self._lists[listIdOf(self, self.state.sortedWidgets[index])];
-            var dialog = el('dialog', 'jux-list-dialog');
-            var title = el('h3', 'jux-list-dialog-title', self.t('admin.list.dialog.title', { name: list.Name }));
+            var dialog = el('dialog', 'jux-admin-list-dialog');
+            var title = el('h3', 'jux-admin-list-dialog-title', self.t('admin.list.dialog.title', { name: list.Name || self.translatedWidgetName(LIST_TYPE, self.getDescriptor(LIST_TYPE)) }));
             title.id = 'juxListDialogTitle';
             dialog.setAttribute('aria-labelledby', title.id);
-            var close = button('jux-list-dialog-close', self.t('admin.list.dialog.close'));
+            var close = button('jux-admin-list-dialog-close', self.t('admin.list.dialog.close'));
             close.addEventListener('click', function () { dialog.close(); });
-            var head = el('div', 'jux-list-dialog-head');
+            var head = el('div', 'jux-admin-list-dialog-head');
             head.appendChild(title);
             head.appendChild(close);
             dialog.appendChild(head);
             ['tabs', 'error', 'entries', 'pager'].forEach(function (part) {
-                dialog.appendChild(el(part === 'entries' ? 'ul' : 'div', 'jux-list-dialog-' + part));
+                dialog.appendChild(el(part === 'entries' ? 'ul' : 'div', 'jux-admin-list-dialog-' + part));
             });
-            dialog.querySelector('.jux-list-dialog-tabs').setAttribute('role', 'tablist');
-            dialog.querySelector('.jux-list-dialog-error').setAttribute('role', 'alert');
+            dialog.querySelector('.jux-admin-list-dialog-tabs').setAttribute('role', 'tablist');
+            dialog.querySelector('.jux-admin-list-dialog-error').setAttribute('role', 'alert');
             dialog.addEventListener('close', function () {
                 self._listDialog = null;
                 dialog.remove();
@@ -360,10 +423,10 @@ export function listsTab(view, byId) {
         showListDialogError: function (code) {
             var open = this._listDialog;
             if (!open) { return; }
-            var error = open.el.querySelector('.jux-list-dialog-error');
+            var error = open.el.querySelector('.jux-admin-list-dialog-error');
             error.textContent = code ? this.t(listErrorKey(code)) : '';
             if (code !== 'Damaged') { return; }
-            var reset = button('jux-list-btn-reset', this.t('admin.list.reset'));
+            var reset = button('jux-admin-list-btn-reset', this.t('admin.list.reset'));
             reset.addEventListener('click', this.resetListCorrections.bind(this));
             error.appendChild(reset);
         },
@@ -389,10 +452,10 @@ export function listsTab(view, byId) {
             var self = this;
             var open = self._listDialog;
             var report = open.report;
-            var tabs = open.el.querySelector('.jux-list-dialog-tabs');
+            var tabs = open.el.querySelector('.jux-admin-list-dialog-tabs');
             tabs.textContent = '';
             ENTRY_TABS.forEach(function (tab) {
-                var tabButton = button('jux-list-tab', self.t('admin.list.tab.' + tab[0], { count: (report[tab[1]] || []).length }));
+                var tabButton = button('jux-admin-list-tab', self.t('admin.list.tab.' + tab[0], { count: (report[tab[1]] || []).length }));
                 tabButton.setAttribute('role', 'tab');
                 tabButton.setAttribute('aria-selected', open.tab === tab[0] ? 'true' : 'false');
                 tabButton.addEventListener('click', function () {
@@ -406,23 +469,23 @@ export function listsTab(view, byId) {
             var entries = report[ENTRY_TABS.filter(function (tab) { return tab[0] === open.tab; })[0][1]] || [];
             var pages = Math.max(1, Math.ceil(entries.length / ENTRIES_PER_PAGE));
             open.page = Math.min(open.page, pages - 1);
-            var list = open.el.querySelector('.jux-list-dialog-entries');
+            var list = open.el.querySelector('.jux-admin-list-dialog-entries');
             list.textContent = '';
             entries.slice(open.page * ENTRIES_PER_PAGE, (open.page + 1) * ENTRIES_PER_PAGE).forEach(function (entry) {
                 list.appendChild(self.listEntryRow(entry));
             });
-            if (!entries.length) { list.appendChild(el('li', 'jux-list-entry-empty', self.t('admin.list.empty'))); }
+            if (!entries.length) { list.appendChild(el('li', 'jux-admin-list-entry-empty', self.t('admin.list.empty'))); }
             self.renderListPager(pages);
         },
 
         renderListPager: function (pages) {
             var self = this;
             var open = self._listDialog;
-            var pager = open.el.querySelector('.jux-list-dialog-pager');
+            var pager = open.el.querySelector('.jux-admin-list-dialog-pager');
             pager.textContent = '';
             if (pages < 2) { return; }
             [['prev', -1], ['next', 1]].forEach(function (step) {
-                var stepButton = button('jux-list-page-' + step[0], self.t('admin.list.' + step[0]));
+                var stepButton = button('jux-admin-list-page-' + step[0], self.t('admin.list.' + step[0]));
                 stepButton.disabled = open.page + step[1] < 0 || open.page + step[1] >= pages;
                 stepButton.addEventListener('click', function () {
                     open.page += step[1];
@@ -430,32 +493,32 @@ export function listsTab(view, byId) {
                 });
                 pager.appendChild(stepButton);
             });
-            pager.insertBefore(el('span', 'jux-list-page', self.t('admin.list.page', { page: open.page + 1, pages: pages })), pager.lastChild);
+            pager.insertBefore(el('span', 'jux-admin-list-page', self.t('admin.list.page', { page: open.page + 1, pages: pages })), pager.lastChild);
         },
 
         // One entry of the window: its title, what it is matched to, and the ways to correct it.
         listEntryRow: function (entry) {
             var self = this;
-            var row = el('li', 'jux-list-entry');
-            var text = el('div', 'jux-list-entry-text');
-            text.appendChild(el('span', 'jux-list-entry-title', entry.Title + (entry.Year ? ' (' + entry.Year + ')' : '')));
-            if (entry.ItemName) { text.appendChild(el('span', 'jux-list-entry-match', self.t('admin.list.matched', { name: entry.ItemName }))); }
+            var row = el('li', 'jux-admin-list-entry');
+            var text = el('div', 'jux-admin-list-entry-text');
+            text.appendChild(el('span', 'jux-admin-list-entry-title', entry.Title + (entry.Year ? ' (' + entry.Year + ')' : '')));
+            if (entry.ItemName) { text.appendChild(el('span', 'jux-admin-list-entry-match', self.t('admin.list.matched', { name: entry.ItemName }))); }
             row.appendChild(text);
-            var actions = el('div', 'jux-list-entry-actions');
+            var actions = el('div', 'jux-admin-list-entry-actions');
             (entry.Candidates || []).forEach(function (candidate) {
-                var pick = button('jux-list-pick', candidate.Name);
+                var pick = button('jux-admin-list-pick', candidate.Name);
                 pick.addEventListener('click', function () { self.correctListEntry(entry, candidate.Id, false); });
                 actions.appendChild(pick);
             });
             actions.appendChild(self.listEntrySearch(entry));
             var corrected = entry.Method === 'Manual';
             if (!corrected || entry.Status === 'Found') {
-                var none = button('jux-list-none', self.t('admin.list.nomatch'));
+                var none = button('jux-admin-list-none', self.t('admin.list.nomatch'));
                 none.addEventListener('click', function () { self.correctListEntry(entry, null, true); });
                 actions.appendChild(none);
             }
             if (corrected) {
-                var undo = button('jux-list-uncorrect', self.t('admin.list.uncorrect'));
+                var undo = button('jux-admin-list-uncorrect', self.t('admin.list.uncorrect'));
                 undo.addEventListener('click', function () { self.correctListEntry(entry, null, false); });
                 actions.appendChild(undo);
             }
@@ -466,12 +529,14 @@ export function listsTab(view, byId) {
         // The search of a library title to pin an entry to: the movies and series whose name holds what is typed.
         listEntrySearch: function (entry) {
             var self = this;
-            var box = el('div', 'jux-list-search');
-            var input = el('input', 'emby-input jux-list-search-input');
-            input.type = 'search';
+            var box = el('div', 'jux-admin-list-search');
+            var input = el('input', 'emby-input jux-admin-list-search-input');
+            input.type = 'text';
+            input.setAttribute('inputmode', 'search');
+            input.setAttribute('autocomplete', 'off');
             input.setAttribute('aria-label', self.t('admin.list.search.label', { title: entry.Title }));
             input.placeholder = self.t('admin.list.search.placeholder');
-            var results = el('div', 'jux-list-search-results');
+            var results = el('div', 'jux-admin-list-search-results');
             var timer = null;
             input.addEventListener('input', function () {
                 window.clearTimeout(timer);
@@ -490,11 +555,11 @@ export function listsTab(view, byId) {
             return ApiClient.getItems(ApiClient.getCurrentUserId(), query).then(function (found) {
                 results.textContent = '';
                 (found.Items || []).forEach(function (item) {
-                    var pick = button('jux-list-pick', item.Name + (item.ProductionYear ? ' (' + item.ProductionYear + ')' : ''));
+                    var pick = button('jux-admin-list-pick', item.Name + (item.ProductionYear ? ' (' + item.ProductionYear + ')' : ''));
                     pick.addEventListener('click', function () { self.correctListEntry(entry, item.Id, false); });
                     results.appendChild(pick);
                 });
-                if (!(found.Items || []).length) { results.appendChild(el('span', 'jux-list-entry-empty', self.t('admin.list.search.none'))); }
+                if (!(found.Items || []).length) { results.appendChild(el('span', 'jux-admin-list-entry-empty', self.t('admin.list.search.none'))); }
             }).catch(function () { self.showListDialogError('Other'); });
         },
 
@@ -503,6 +568,13 @@ export function listsTab(view, byId) {
         bindLists: function () {
             var self = this;
             var cards = byId('juxWidgetList');
+            var importFile = byId('juxImportFile');
+            byId('juxBtnExport').addEventListener('click', function () { self.exportData(); });
+            byId('juxBtnImport').addEventListener('click', function () { importFile.click(); });
+            importFile.addEventListener('change', function () {
+                self.importData(importFile.files[0]);
+                importFile.value = '';
+            });
             var actions = { correct: 'openListDialog', match: 'matchListAgain', download: 'downloadList' };
             cards.addEventListener('click', function (event) {
                 var target = event.target.closest('button');
@@ -514,13 +586,13 @@ export function listsTab(view, byId) {
                     self.askListRemoval(index);
                     return;
                 }
-                var action = Object.keys(actions).filter(function (name) { return target.classList.contains('jux-list-btn-' + name); })[0];
+                var action = Object.keys(actions).filter(function (name) { return target.classList.contains('jux-admin-list-btn-' + name); })[0];
                 if (action) { self[actions[action]](index); }
-                if (target.classList.contains('jux-list-btn-replace')) { target.parentNode.querySelector('.jux-list-replace-file').click(); }
+                if (target.classList.contains('jux-admin-list-btn-replace')) { target.parentNode.querySelector('.jux-admin-list-replace-file').click(); }
             }, true);
             cards.addEventListener('change', function (event) {
                 var input = event.target;
-                if (input.classList.contains('jux-list-upload') || input.classList.contains('jux-list-replace-file')) {
+                if (input.classList.contains('jux-admin-list-upload') || input.classList.contains('jux-admin-list-replace-file')) {
                     self.sendListFile(parseInt(input.getAttribute('data-index'), 10), input.files[0]);
                 }
             });

@@ -24,6 +24,12 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasPluginConfiguration, 
     /// </summary>
     private const int CurrentSchemaVersion = 12;
 
+    /// <summary>Gets the configuration schema version this build writes.</summary>
+    internal static int SchemaVersionNow => CurrentSchemaVersion;
+
+    /// <summary>Gets the per-user configuration schema version this build writes.</summary>
+    internal static int UserSchemaVersionNow => CurrentUserSchemaVersion;
+
     private const string SeasonalWidgetType = "jux.connected.seasonal";
     private const string FormerSeasonalStartDateParam = "startDate";
     private const string FormerSeasonalEndDateParam = "endDate";

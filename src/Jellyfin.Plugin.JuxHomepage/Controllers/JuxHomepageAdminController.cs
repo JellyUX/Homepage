@@ -162,6 +162,80 @@ public class JuxHomepageAdminController : ControllerBase
     }
 
     /// <summary>
+    /// Sends everything the plugin keeps that it cannot compute again as one zip file: its configuration,
+    /// the imported lists and the settings of each user. Jellyfin's own backup holds none of them.
+    /// </summary>
+    /// <param name="archive">The export and import of the plugin data.</param>
+    /// <param name="timeProvider">Clock of the file name.</param>
+    /// <returns>200 with the zip file; 404 when the plugin is not loaded.</returns>
+    [HttpGet("Admin/Export")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public ActionResult ExportConfiguration([FromServices] ConfigurationArchive archive, [FromServices] TimeProvider timeProvider)
+    {
+        if (Plugin.Instance is not { } plugin)
+        {
+            return NotFound();
+        }
+
+        var name = "jellyux-homepage-" + timeProvider.GetUtcNow().UtcDateTime.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture) + ".zip";
+        return File(archive.Export(plugin.Configuration, plugin.Version.ToString()), "application/zip", name);
+    }
+
+    /// <summary>
+    /// Replaces the configuration, the lists and the user settings by those of the zip file sent as the
+    /// body of the request. The file is checked whole first, and a copy of the current state is kept on
+    /// the server before anything changes.
+    /// </summary>
+    /// <param name="archive">The export and import of the plugin data.</param>
+    /// <param name="collections">The collections of the lists, which forget the lists replaced.</param>
+    /// <param name="matching">The matching of the lists, run again for the imported ones.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>204 once imported; 400 with the reason a file was refused; 404 when the plugin is not loaded; 413 over the size limit; 500 when the state could not be written.</returns>
+    [HttpPost("Admin/Import")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    [RequestSizeLimit(ConfigurationArchive.MaxBytes)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status413PayloadTooLarge)]
+    [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+    public async Task<ActionResult> ImportConfiguration(
+        [FromServices] ConfigurationArchive archive,
+        [FromServices] ListCollectionService collections,
+        [FromServices] ListMatchingService matching,
+        CancellationToken cancellationToken)
+    {
+        if (Plugin.Instance is not { } plugin)
+        {
+            return NotFound();
+        }
+
+        var body = await RequestBody.ReadAsync(Request, ConfigurationArchive.MaxBytes, cancellationToken).ConfigureAwait(false);
+        if (body is null)
+        {
+            return StatusCode(StatusCodes.Status413PayloadTooLarge, new ImportedListError("TooLarge"));
+        }
+
+        var outcome = archive.Import(body, plugin.Configuration, plugin.Version.ToString(), imported =>
+        {
+            collections.Forget();
+            plugin.UpdateConfiguration(imported);
+        });
+        switch (outcome)
+        {
+            case ArchiveImportOutcome.Imported:
+                matching.QueueAll();
+                return NoContent();
+            case ArchiveImportOutcome.NotStored:
+                return StatusCode(StatusCodes.Status500InternalServerError, new ImportedListError(outcome.ToString()));
+            default:
+                return BadRequest(new ImportedListError(outcome.ToString()));
+        }
+    }
+
+    /// <summary>
     /// Returns the widget catalog of the admin configuration page: the descriptor of every registered
     /// widget type, and the widget category names in <see cref="WidgetCategory"/> declaration order,
     /// so the page resolves a descriptor's numeric <c>Category</c> without hardcoding the enum.

@@ -370,28 +370,28 @@ ul.jux-admin-warning {
     display: none;
 }
 /* An imported list row: the state of its file, then its actions, which wrap on a narrow screen. */
-.jux-list-file {
+.jux-admin-list-file {
     margin-bottom: 1.2em;
 }
-.jux-list-status,
-.jux-list-counts {
+.jux-admin-list-status,
+.jux-admin-list-counts {
     margin: 0 0 0.35em;
 }
-.jux-list-counts {
+.jux-admin-list-counts {
     color: var(--jf-palette-text-secondary, rgb(var(--jf-palette-text-primaryChannel, 255 255 255) / 0.7));
     font-variant-numeric: tabular-nums;
 }
-.jux-list-actions {
+.jux-admin-list-actions {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5em;
     margin-top: 0.6em;
 }
-.jux-list-actions .emby-button {
+.jux-admin-list-actions .emby-button {
     margin: 0;
 }
 /* The window that corrects the matches of a list, and the question asked before a list is deleted. */
-.jux-list-dialog {
+.jux-admin-list-dialog {
     box-sizing: border-box;
     width: min(46em, calc(100vw - 2em));
     max-height: calc(100dvh - 2em);
@@ -402,41 +402,41 @@ ul.jux-admin-warning {
     border: 1px solid rgb(var(--jf-palette-text-primaryChannel, 255 255 255) / 0.1);
     border-radius: var(--jf-shape-borderRadius, 4px);
 }
-.jux-list-dialog::backdrop {
+.jux-admin-list-dialog::backdrop {
     background-color: rgb(var(--jf-palette-common-blackChannel, 0 0 0) / 0.6);
 }
-.jux-list-confirm {
+.jux-admin-list-confirm {
     width: min(28em, calc(100vw - 2em));
 }
-.jux-list-dialog-head {
+.jux-admin-list-dialog-head {
     display: flex;
     align-items: center;
     gap: 1em;
 }
-.jux-list-dialog-title {
+.jux-admin-list-dialog-title {
     flex: 1 1 auto;
     margin: 0;
     overflow-wrap: anywhere;
 }
-.jux-list-dialog-tabs,
-.jux-list-dialog-pager {
+.jux-admin-list-dialog-tabs,
+.jux-admin-list-dialog-pager {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5em;
     margin: 1em 0 0;
 }
-.jux-list-dialog-tabs .emby-button,
-.jux-list-dialog-pager .emby-button,
-.jux-list-dialog-head .emby-button,
-.jux-list-entry-actions .emby-button {
+.jux-admin-list-dialog-tabs .emby-button,
+.jux-admin-list-dialog-pager .emby-button,
+.jux-admin-list-dialog-head .emby-button,
+.jux-admin-list-entry-actions .emby-button {
     margin: 0;
 }
-.jux-list-tab[aria-selected="true"] {
+.jux-admin-list-tab[aria-selected="true"] {
     color: var(--jf-palette-primary-contrastText, rgb(255, 255, 255));
     background-color: var(--jf-palette-primary-main, rgb(0, 164, 220));
 }
-.jux-list-dialog-error {
+.jux-admin-list-dialog-error {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -444,15 +444,15 @@ ul.jux-admin-warning {
     margin-top: 0.75em;
     color: var(--error-color, #e5350b);
 }
-.jux-list-dialog-error:empty {
+.jux-admin-list-dialog-error:empty {
     display: none;
 }
-.jux-list-dialog-entries {
+.jux-admin-list-dialog-entries {
     margin: 0.75em 0 0;
     padding: 0;
     list-style: none;
 }
-.jux-list-entry {
+.jux-admin-list-entry {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-start;
@@ -460,7 +460,7 @@ ul.jux-admin-warning {
     padding: 0.75em 0;
     border-bottom: 1px solid rgb(var(--jf-palette-text-primaryChannel, 255 255 255) / 0.1);
 }
-.jux-list-entry-text {
+.jux-admin-list-entry-text {
     display: flex;
     flex: 1 1 14em;
     flex-direction: column;
@@ -468,34 +468,38 @@ ul.jux-admin-warning {
     min-width: 0;
     overflow-wrap: anywhere;
 }
-.jux-list-entry-match,
-.jux-list-entry-empty,
-.jux-list-page {
+.jux-admin-list-entry-match,
+.jux-admin-list-entry-empty,
+.jux-admin-list-page {
     color: var(--jf-palette-text-secondary, rgb(var(--jf-palette-text-primaryChannel, 255 255 255) / 0.7));
 }
-.jux-list-entry-empty {
+.jux-admin-list-entry-empty {
     padding: 0.75em 0;
 }
-.jux-list-page {
+.jux-admin-list-page {
     font-variant-numeric: tabular-nums;
 }
-.jux-list-entry-actions {
+.jux-admin-list-entry-actions {
     display: flex;
     flex: 2 1 18em;
     flex-wrap: wrap;
     align-items: flex-start;
     gap: 0.5em;
 }
-.jux-list-search {
+.jux-admin-list-search {
     flex: 1 1 12em;
     min-width: 0;
 }
-.jux-list-search-results {
+.jux-admin-list-search-input {
+    box-sizing: border-box;
+    width: 100%;
+}
+.jux-admin-list-search-results {
     display: flex;
     flex-wrap: wrap;
     gap: 0.4em;
     margin-top: 0.4em;
 }
-.jux-list-search-results:empty {
+.jux-admin-list-search-results:empty {
     display: none;
 }

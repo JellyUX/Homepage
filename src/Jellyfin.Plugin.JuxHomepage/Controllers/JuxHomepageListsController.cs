@@ -265,7 +265,7 @@ public class JuxHomepageListsController : ControllerBase
 
     private async Task<(byte[]? Source, ImportedListDocument? Document, ActionResult? Refusal)> ReadListAsync(CancellationToken cancellationToken)
     {
-        var source = await ReadBodyAsync(cancellationToken).ConfigureAwait(false);
+        var source = await RequestBody.ReadAsync(Request, ListCsvReader.MaxBytes, cancellationToken).ConfigureAwait(false);
         if (source is null)
         {
             return (null, null, TooLarge());
@@ -282,35 +282,4 @@ public class JuxHomepageListsController : ControllerBase
 
     private ObjectResult TooLarge() =>
         StatusCode(StatusCodes.Status413PayloadTooLarge, new ImportedListError(nameof(ListReadError.TooLarge)));
-
-    // The body is read up to the limit and no further, whatever length the request declares.
-    private async Task<byte[]?> ReadBodyAsync(CancellationToken cancellationToken)
-    {
-        if (Request.ContentLength > ListCsvReader.MaxBytes)
-        {
-            return null;
-        }
-
-        using var buffer = new MemoryStream();
-        var chunk = new byte[81920];
-        try
-        {
-            int read;
-            while ((read = await Request.Body.ReadAsync(chunk, cancellationToken).ConfigureAwait(false)) > 0)
-            {
-                if (buffer.Length + read > ListCsvReader.MaxBytes)
-                {
-                    return null;
-                }
-
-                buffer.Write(chunk, 0, read);
-            }
-        }
-        catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge)
-        {
-            return null;
-        }
-
-        return buffer.ToArray();
-    }
 }

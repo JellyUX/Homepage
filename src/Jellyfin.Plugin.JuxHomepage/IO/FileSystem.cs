@@ -35,6 +35,9 @@ public sealed class FileSystem : IFileSystem
     public void CreateDirectory(string path) => Directory.CreateDirectory(path);
 
     /// <inheritdoc/>
+    public void DeleteDirectory(string path) => Directory.Delete(path, recursive: true);
+
+    /// <inheritdoc/>
     public bool DirectoryExists(string path) => Directory.Exists(path);
 
     /// <inheritdoc/>

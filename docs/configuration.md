@@ -40,6 +40,26 @@ setting to never change the list automatically.
 | Session cache TTL (minutes) | 15 | How long a user's home screen is cached, counted from when it was built: the layout, the items of each section and the user's liked titles. The first visit after that still shows the previous layout while the new one is built in the background. Saving the configuration clears the layout and the section items at once. The sections a library scan changes are refreshed when the scan ends, and a finished title refreshes the user's sections in the background, so a lower value is not needed to see new content; increase it to lower server load. |
 | Deferred sections freshness (hours) | 24 | How long the order of the deferred sections (personalized, admin, local, TMDb, award and seasonal) is kept on disk, under the plugin's data folder, and read again before it is computed again, 6 to 168. The scheduled task "JellyUX - Home sections refresh" (Dashboard, Scheduled Tasks; daily at 04:00 by default) computes it every night for the users active in the last 7 days, one user and one section at a time with a pause as long as the last user took, so no scoring runs while the server is used and the task never holds it more than half the time. Each read applies the user's live watched state and rights, so a title watched since leaves a section that hides watched titles at once. A new scoring after a finished title, a change of the user's access, a library scan or a refreshed list computes the order again sooner, in the background; saving the configuration computes it again at the next visit. Deleting the stored files loses nothing: they are computed again after the next server start. |
 
+### Backup
+
+Jellyfin's own backup does not hold everything this plugin keeps: the imported lists (their files, your
+corrections) and the settings of each user live in the plugin's data folder, outside of it. **Export** in
+the Settings tab downloads one zip file with:
+
+- the plugin configuration, **API keys included**: keep the file as you would keep a password;
+- every imported list, its original file byte for byte, and the corrections made to its matches;
+- the settings of each user (hidden sections, their own layout).
+
+**Import** replaces all three by the content of such a file. The file is checked whole before anything is
+written: a file that is not an export, that comes from a newer version of the plugin, or that holds anything
+an export never writes is refused and nothing changes. Before replacing, the server keeps a copy of the
+current state in `data/Jellyfin.Plugin.JuxHomepage/backups/` (the last 3 are kept); importing that copy brings
+the former state back. The Jellyfin collections of the lists are not part of the file: they are found again
+or created when the imported lists are matched to the library, right after the import.
+
+An export from another server works as long as the plugin there is not newer. The users are matched by their
+Jellyfin identifier: the settings of a user who does not exist on the new server are kept and unused.
+
 ## Sections
 
 The **Add a section** bar sits at the top of the tab; the new section opens unfolded and is brought into view.

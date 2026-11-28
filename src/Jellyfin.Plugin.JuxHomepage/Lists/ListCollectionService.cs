@@ -88,6 +88,9 @@ public sealed class ListCollectionService : IDisposable
     public IReadOnlyList<Guid> ItemIdsOf(Guid listId) =>
         AttachedLists().Contains(listId) && Find(CollectionIdOf(listId)) is { } collection ? IdsOf(collection) : [];
 
+    /// <summary>Forgets which collection each list has, after the stored lists were replaced by an import.</summary>
+    public void Forget() => _collectionOfList.Clear();
+
     /// <summary>
     /// Brings the collection of a list in line with its last matching. Nothing is done for a list no section
     /// shows, nor is an empty collection made.

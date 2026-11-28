@@ -21,4 +21,13 @@ public interface IUserConfigurationStore
     /// <param name="change">Changes the configuration; returns false when there is nothing to save.</param>
     /// <returns>False when the configuration could not be read or written.</returns>
     bool UpdateUserConfiguration(Guid userId, Func<UserConfiguration, bool> change);
+
+    /// <summary>Reads the settings file of every user, for an export.</summary>
+    /// <returns>Each file name (<c>{userId}.json</c>) with its text; null when a file could not be read.</returns>
+    IReadOnlyList<(string Name, string Json)>? ReadFiles();
+
+    /// <summary>Replaces the settings file of every user by those of an import.</summary>
+    /// <param name="files">Each file name (<c>{userId}.json</c>) with its text.</param>
+    /// <returns>False when the disk refused a write: the settings may then be incomplete.</returns>
+    bool ReplaceAll(IReadOnlyList<(string Name, string Json)> files);
 }

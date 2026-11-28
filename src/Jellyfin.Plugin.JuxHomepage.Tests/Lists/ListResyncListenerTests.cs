@@ -34,6 +34,7 @@ public sealed class ListResyncListenerTests : IDisposable
     private readonly ListCollectionService _collections;
     private readonly ListMatchingService _matching;
     private readonly SectionResultCache _pages;
+    private readonly ConfigurationBackup _backup;
     private readonly ListResyncListener _listener;
     private int _libraryReads;
 
@@ -70,7 +71,8 @@ public sealed class ListResyncListenerTests : IDisposable
         _collections = new ListCollectionService(_store, _collectionManager.Object, _library.Object, paths.Object, () => _configuration, NullLogger<ListCollectionService>.Instance);
         _matching = new ListMatchingService(_store, _library.Object, new Mock<ITMDbApiClient>().Object, () => _configuration, _clock, NullLogger<ListMatchingService>.Instance, _collections);
         _pages = new SectionResultCache(new SessionCache(_clock), _clock);
-        _listener = new ListResyncListener(_library.Object, _tasks.Object, _matching, _collections, _pages, _lifetime, _clock, NullLogger<ListResyncListener>.Instance);
+        _backup = new ConfigurationBackup(_dataFolder, NullLogger<ConfigurationBackup>.Instance);
+        _listener = new ListResyncListener(_library.Object, _tasks.Object, _matching, _collections, _pages, _lifetime, _clock, NullLogger<ListResyncListener>.Instance, _store, _backup);
     }
 
     public void Dispose()
@@ -202,6 +204,100 @@ public sealed class ListResyncListenerTests : IDisposable
         Assert.False(_pages.TryGet(section, 0, 20, out _, out _));
         Assert.True(_pages.TryGet(other, 0, 20, out _, out _));
     }
+
+    // LIST-04: the files of a deleted list are erased a day later, never before, and never a collection.
+    [Fact]
+    public async Task TheFilesOfADeletedList_AreErasedADayAfterItsDeletion_AndNotAnHourBefore()
+    {
+        Movie("Heat", 1995);
+        var kept = Import("Title,Year\r\nHeat,1995\r\n");
+        var deleted = Import("Title,Year\r\nHeat,1995\r\n");
+        Attach(kept, deleted);
+        _matching.QueueAll();
+        await _matching.WhenIdleForTesting();
+        var collections = _items.OfType<BoxSet>().Count();
+        Attach(kept);
+        Assert.True(_store.MarkDeleted(deleted));
+        await _listener.StartAsync(CancellationToken.None);
+        _lifetime.Start();
+
+        _clock.Advance(ListResyncListener.DeletedListLifetime - TimeSpan.FromHours(1));
+        Assert.NotNull(_store.ReadSource(deleted));
+
+        _clock.Advance(TimeSpan.FromHours(1));
+
+        Assert.Null(_store.ReadSource(deleted));
+        Assert.False(Directory.Exists(Path.Combine(_dataFolder, "lists", deleted.ToString("N"))));
+        Assert.NotNull(_store.ReadSource(kept));
+        Assert.Equal(2, collections);
+        Assert.Equal(collections, _items.OfType<BoxSet>().Count());
+    }
+
+    [Fact]
+    public async Task AListNoSectionShows_IsMarkedADayAfterItsFileWasSent_ThenErasedADayLater_UnlessASectionTakesItBack()
+    {
+        var orphan = Import("Title,Year\r\nHeat,1995\r\n");
+        var rescued = Import("Title,Year\r\nRan,1985\r\n");
+        await _listener.StartAsync(CancellationToken.None);
+        _lifetime.Start();
+        Assert.False(_store.IsDeleted(orphan));
+
+        _clock.Advance(ListResyncListener.DeletedListLifetime);
+        Assert.True(_store.IsDeleted(orphan));
+        Assert.True(_store.IsDeleted(rescued));
+        Assert.NotNull(_store.ReadSource(orphan));
+
+        // The administrator saves a section for one of the two lists.
+        Attach(rescued);
+        await _listener.SyncAttachedAsync();
+        _clock.Advance(ListResyncListener.DeletedListLifetime);
+
+        Assert.Null(_store.ReadSource(orphan));
+        Assert.False(_store.IsDeleted(rescued));
+        Assert.NotNull(_store.ReadSource(rescued));
+    }
+
+    [Fact]
+    public async Task WhileABlankConfigurationWaitsForItsCopyToBeRestored_NoListIsMarked()
+    {
+        var list = Import("Title,Year\r\nHeat,1995\r\n");
+        Assert.True(_backup.Save(new PluginConfiguration()));
+        Assert.True(_backup.MarkResetIfBackupExists());
+        await _listener.StartAsync(CancellationToken.None);
+        _lifetime.Start();
+
+        _clock.Advance(ListResyncListener.DeletedListLifetime + ListResyncListener.DeletedListLifetime);
+
+        Assert.False(_store.IsDeleted(list));
+        Assert.NotNull(_store.ReadSource(list));
+    }
+
+    // Found in review: only a matching unmarked a list, so a configuration put back by file left its lists
+    // marked and the purge erased them a day later.
+    [Fact]
+    public async Task AMarkedListASectionShowsAgain_IsUnmarkedByThePurge_NeverErased()
+    {
+        var list = Import("Title,Year\r\nHeat,1995\r\n");
+        Assert.True(_store.MarkDeleted(list));
+        Attach(list);
+        await _listener.StartAsync(CancellationToken.None);
+        _lifetime.Start();
+
+        _clock.Advance(ListResyncListener.DeletedListLifetime + ListResyncListener.DeletedListLifetime);
+
+        Assert.False(_store.IsDeleted(list));
+        Assert.NotNull(_store.ReadSource(list));
+    }
+
+    private void Attach(params Guid[] lists) =>
+        _configuration.Widgets =
+        [
+            .. lists.Select(list => new WidgetConfig
+            {
+                WidgetType = ImportedListWidget.TypeName,
+                ExtraParams = [new WidgetExtraParam { Key = WidgetConfig.ValueParam, Value = list.ToString() }]
+            })
+        ];
 
     private static IScheduledTaskWorker Worker(string key)
     {

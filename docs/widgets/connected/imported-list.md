@@ -10,6 +10,9 @@ ranking or a festival selection, and a new section is a banner by default.
 No request is ever sent to Letterboxd: the file is read on your server, and the links it contains are
 never followed.
 
+A new section takes the name of its list (the name of a Letterboxd list, read from the file); type another
+display name to change it.
+
 ## How a list is matched to your library
 
 Each entry is looked for in this order:
@@ -20,7 +23,8 @@ Each entry is looked for in this order:
    a year one off is accepted only when a single title answers;
 4. a TMDb search by title and year, when a [TMDb API key](../../configuration.md#api-keys) is set. A
    Letterboxd export gives English titles: this step finds the titles your library names in another
-   language.
+   language. The answer of TMDb is kept only when TMDb knows it by the title of the entry (its title, its
+   original title or one of its alternative titles): a title that merely holds the same words is refused.
 
 A title is never matched on its name alone. An entry that several titles of your library could be is
 reported as ambiguous and left for you to correct.
@@ -46,6 +50,15 @@ removes the collection only: the movies and series it holds stay in your library
 - when you replace the file of a list or correct an entry;
 - at server start, for a list whose matching did not finish.
 
+## Deleting a list
+
+Removing the section of a list and saving deletes the list. Its files stay on the server for 24 hours, so a
+configuration restored in the meantime finds its list again, then they are erased. A file sent for a section
+that was never saved is erased the same way, a day after it was marked as unused. The collection is never
+erased by this cleanup: it goes only when you choose to delete it with the list.
+
+The lists are part of the [export](../../configuration.md#backup) of the plugin, not of Jellyfin's own backup.
+
 ## Limits
 
-A list file holds at most 5 000 entries and 1 MiB.
+A list file holds at most 5 000 entries and 1 MiB. A server keeps at most 200 lists.

@@ -130,6 +130,18 @@ public sealed class ImportedListStore
     /// <summary>The suffix of a backup copy.</summary>
     internal const string BackupSuffix = ".bak";
 
+    // The files of a list an export holds: the deletion mark and the leftovers of an interrupted write are not.
+    private static readonly HashSet<string> _exportedFileNames = new(StringComparer.Ordinal)
+    {
+        SourceFileName,
+        PreviousSourceFileName,
+        ListFileName,
+        ListFileName + BackupSuffix,
+        CorrectionsFileName,
+        CorrectionsFileName + BackupSuffix,
+        ListMatchingService.MatchesFileName
+    };
+
     private static readonly JsonSerializerOptions _jsonOptions = new() { Converters = { new JsonStringEnumConverter() } };
 
     private readonly string _root;
@@ -273,6 +285,172 @@ public sealed class ImportedListStore
             _damageCheckedAt = null;
             TryDelete(PathOf(id, DeletedFileName));
         }
+    }
+
+    /// <summary>
+    /// Reads every file of the lists that are not deleted, and the searches remembered for all of them, for
+    /// an export.
+    /// </summary>
+    /// <returns>
+    /// Each file with its path under the lists folder, <c>/</c> between its parts; null when a file could
+    /// not be read. A list without its source file or without a readable description is left out, since an
+    /// import refuses it; the copy of a damaged description stands in for it.
+    /// </returns>
+    public IReadOnlyList<(string Path, byte[] Bytes)>? ReadFiles()
+    {
+        lock (_gate)
+        {
+            var files = new List<(string Path, byte[] Bytes)>();
+            try
+            {
+                foreach (var id in ListIds())
+                {
+                    var folder = Path.Combine(_root, id.ToString("N"));
+                    var read = _fileSystem.GetFiles(folder, "*", SearchOption.TopDirectoryOnly)
+                        .Where(file => _exportedFileNames.Contains(Path.GetFileName(file)))
+                        .ToDictionary(file => Path.GetFileName(file), file => _fileSystem.ReadAllBytes(file), StringComparer.Ordinal);
+                    if (!(read.TryGetValue(ListFileName, out var description) && IsDescriptionOf(id, description))
+                        && read.TryGetValue(ListFileName + BackupSuffix, out var copy) && IsDescriptionOf(id, copy))
+                    {
+                        read[ListFileName] = copy;
+                    }
+
+                    if (!read.ContainsKey(SourceFileName) || !read.TryGetValue(ListFileName, out var kept) || !IsDescriptionOf(id, kept))
+                    {
+                        _logger.LogWarning("List {ListId} has no source file or no readable description: it is left out of the export.", id);
+                        continue;
+                    }
+
+                    files.AddRange(read.OrderBy(file => file.Key, StringComparer.Ordinal).Select(file => (id.ToString("N") + "/" + file.Key, file.Value)));
+                }
+
+                var searches = Path.Combine(_root, ListMatchingService.SearchCacheFileName);
+                if (_fileSystem.FileExists(searches))
+                {
+                    files.Add((ListMatchingService.SearchCacheFileName, _fileSystem.ReadAllBytes(searches)));
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogError(ex, "Could not read the imported lists under {Path} for an export.", _root);
+                return null;
+            }
+
+            return files;
+        }
+    }
+
+    /// <summary>
+    /// Tells whether files are those an export writes for whole lists: known file names under a list id,
+    /// each list with a description that names it and a source file that reads as a list.
+    /// </summary>
+    /// <param name="files">The files, with their path under the lists folder.</param>
+    /// <returns>False when a file is of another kind or a list is not whole.</returns>
+    internal static bool AreListFiles(IReadOnlyList<(string Path, byte[] Bytes)> files)
+    {
+        var lists = new Dictionary<Guid, Dictionary<string, byte[]>>();
+        foreach (var (path, bytes) in files)
+        {
+            var parts = path.Split('/');
+            if (parts.Length == 1 && parts[0] == ListMatchingService.SearchCacheFileName)
+            {
+                continue;
+            }
+
+            if (parts.Length != 2 || !Guid.TryParseExact(parts[0], "N", out var id) || !_exportedFileNames.Contains(parts[1]))
+            {
+                return false;
+            }
+
+            (lists.TryGetValue(id, out var list) ? list : lists[id] = new(StringComparer.Ordinal))[parts[1]] = bytes;
+        }
+
+        return lists.All(list => list.Value.TryGetValue(SourceFileName, out var source)
+            && ListCsvReader.Read(source).Error == ListReadError.None
+            && list.Value.TryGetValue(ListFileName, out var description)
+            && IsDescriptionOf(list.Key, description));
+    }
+
+    /// <summary>
+    /// Replaces every list by the files of an import, checked by <see cref="AreListFiles"/> first; the
+    /// lists deleted and not yet purged go too.
+    /// </summary>
+    /// <param name="files">The files, with their path under the lists folder.</param>
+    /// <returns>False when the disk refused a write: the lists may then be incomplete.</returns>
+    public bool ReplaceAll(IReadOnlyList<(string Path, byte[] Bytes)> files)
+    {
+        lock (_gate)
+        {
+            try
+            {
+                if (_fileSystem.DirectoryExists(_root))
+                {
+                    _fileSystem.DeleteDirectory(_root);
+                }
+
+                foreach (var (path, bytes) in files)
+                {
+                    var target = Path.Combine([_root, .. path.Split('/')]);
+                    _fileSystem.CreateDirectory(Path.GetDirectoryName(target)!);
+                    _fileSystem.WriteAllBytes(target, bytes);
+                }
+
+                _reportedDamage.Clear();
+                _damageCheckedAt = null;
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+                _logger.LogError(ex, "Could not replace the imported lists under {Path}.", _root);
+                return false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Erases the files of the lists deleted for <paramref name="age"/> or more, and marks as deleted the
+    /// lists no section shows whose file was sent that long ago (a file sent and never saved, a list left
+    /// behind by an older configuration): those are erased the same time later. A collection is never
+    /// touched here.
+    /// </summary>
+    /// <param name="isAttached">Tells whether a section of the configuration shows a list.</param>
+    /// <param name="age">How long a deleted list keeps its files.</param>
+    /// <param name="markUnattached">Whether the lists no section shows are marked; false while the configuration itself may be lost.</param>
+    /// <returns>The lists whose files were erased.</returns>
+    public IReadOnlyList<Guid> Purge(Func<Guid, bool> isAttached, TimeSpan age, bool markUnattached)
+    {
+        var purged = new List<Guid>();
+        lock (_gate)
+        {
+            var now = _timeProvider.GetUtcNow().UtcDateTime;
+            foreach (var id in ListIds(includeDeleted: true))
+            {
+                if (DeletedAt(id) is { } deletedAt)
+                {
+                    // A section shows it again (a configuration restored by file, a save that raced the mark).
+                    if (isAttached(id))
+                    {
+                        Undelete(id);
+                    }
+                    else if (now - deletedAt >= age && TryDeleteFolder(id))
+                    {
+                        purged.Add(id);
+                    }
+                }
+                else if (markUnattached && !isAttached(id)
+                    && (Load<StoredList>(PathOf(id, ListFileName), l => IsWhole(l) && l.Id == id, derived: true).Value is not { } list || now - list.UpdatedAtUtc >= age))
+                {
+                    WriteText(PathOf(id, DeletedFileName), now.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+                }
+            }
+
+            if (purged.Count > 0)
+            {
+                _damageCheckedAt = null;
+            }
+        }
+
+        return purged;
     }
 
     /// <summary>Reads the description of every list, damaged ones included, deleted ones left out.</summary>
@@ -444,12 +622,62 @@ public sealed class ImportedListStore
             SourceSha256 = Convert.ToHexStringLower(SHA256.HashData(source))
         };
 
+    private static bool IsDescriptionOf(Guid id, byte[] json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<StoredList>(json, _jsonOptions) is { } list && IsWhole(list) && list.Id == id;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     private static bool IsWhole(StoredList list) => list is { Format: FormatVersion, Name: not null, SourceSha256: not null };
 
     private static bool IsWhole(CorrectionsFile file) =>
         file is { Format: FormatVersion, Corrections: not null } && file.Corrections.Values.All(c => c is not null);
 
     private string PathOf(Guid id, string fileName) => Path.Combine(_root, id.ToString("N"), fileName);
+
+    // When a list was marked as deleted, or null; a mark that cannot be read counts from the date of its file.
+    private DateTime? DeletedAt(Guid id)
+    {
+        var path = PathOf(id, DeletedFileName);
+        try
+        {
+            if (!_fileSystem.FileExists(path))
+            {
+                return null;
+            }
+
+            return DateTime.TryParse(_fileSystem.ReadAllText(path), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var at)
+                ? at.ToUniversalTime()
+                : _fileSystem.GetLastWriteTimeUtc(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogDebug(ex, "Could not read {Path}.", path);
+            return null;
+        }
+    }
+
+    private bool TryDeleteFolder(Guid id)
+    {
+        var folder = Path.Combine(_root, id.ToString("N"));
+        try
+        {
+            _fileSystem.DeleteDirectory(folder);
+            _logger.LogInformation("The files of the deleted list {ListId} were erased.", id);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(ex, "Could not erase the files of the deleted list {ListId}; it is tried again later.", id);
+            return false;
+        }
+    }
 
     private List<Guid> ListIds(bool includeDeleted = false)
     {

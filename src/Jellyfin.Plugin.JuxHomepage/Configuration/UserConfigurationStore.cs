@@ -131,6 +131,63 @@ public sealed class UserConfigurationStore : IUserConfigurationStore, IDisposabl
     }
 
     /// <inheritdoc/>
+    public IReadOnlyList<(string Name, string Json)>? ReadFiles()
+    {
+        _lock.EnterReadLock();
+        try
+        {
+            return [.. UserFiles().Select(path => (Path.GetFileName(path), _fileSystem.ReadAllText(path)))];
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to read the user settings under '{Directory}' for an export.", _usersDir);
+            return null;
+        }
+        finally
+        {
+            _lock.ExitReadLock();
+        }
+    }
+
+    /// <inheritdoc/>
+    public bool ReplaceAll(IReadOnlyList<(string Name, string Json)> files)
+    {
+        _lock.EnterWriteLock();
+        try
+        {
+            foreach (var path in UserFiles())
+            {
+                _fileSystem.Delete(path);
+            }
+
+            _texts.Clear();
+            _fileSystem.CreateDirectory(_usersDir);
+            foreach (var (name, json) in files)
+            {
+                _fileSystem.WriteAllText(Path.Combine(_usersDir, Path.GetFileName(name)), json);
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to replace the user settings under '{Directory}'.", _usersDir);
+            _texts.Clear();
+            return false;
+        }
+        finally
+        {
+            _lock.ExitWriteLock();
+        }
+    }
+
+    // The settings files, one per user; a leftover of an interrupted write is not one.
+    private IEnumerable<string> UserFiles() =>
+        _fileSystem.DirectoryExists(_usersDir)
+            ? _fileSystem.GetFiles(_usersDir, "*.json", SearchOption.TopDirectoryOnly).Where(path => path.EndsWith(".json", StringComparison.Ordinal)).Order(StringComparer.Ordinal)
+            : [];
+
+    /// <inheritdoc/>
     public void Dispose()
     {
         if (!_disposed)

@@ -1,3 +1,4 @@
+using Jellyfin.Plugin.JuxHomepage.Configuration;
 using Jellyfin.Plugin.JuxHomepage.Widgets;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
@@ -14,18 +15,28 @@ namespace Jellyfin.Plugin.JuxHomepage.Lists;
 /// library scan, or after a quiet period when a movie or a series is added, removed or edited outside a
 /// scan (an identifier added to a title lets an entry find it). At server start it matches the lists a
 /// stopped server left unmatched. A saved configuration brings the collections of its list sections in
-/// line, and a changed collection drops the pages of the list sections.
+/// line, and a changed collection drops the pages of the list sections. At server start and every hour, the
+/// files of the lists deleted a day ago are erased.
 /// </summary>
 public sealed class ListResyncListener : IHostedService, IDisposable
 {
+    /// <summary>How long a deleted list keeps its files, so a configuration restored meanwhile finds its list.</summary>
+    internal static readonly TimeSpan DeletedListLifetime = TimeSpan.FromHours(24);
+
+    /// <summary>How often the deleted lists are looked at.</summary>
+    internal static readonly TimeSpan PurgeInterval = TimeSpan.FromHours(1);
+
     private readonly ILibraryManager _libraryManager;
     private readonly ITaskManager _taskManager;
     private readonly ListMatchingService _matching;
+    private readonly ImportedListStore _store;
     private readonly ListCollectionService _collections;
     private readonly SectionResultCache _pages;
     private readonly IHostApplicationLifetime _lifetime;
     private readonly ILogger<ListResyncListener> _logger;
     private readonly LibraryChangeBatcher _libraryChanges;
+    private readonly ConfigurationBackup _backup;
+    private readonly ITimer _purgeTimer;
     private readonly ServerStartedRun _startRun = new();
     private readonly CancellationTokenSource _stopping = new();
     private EventHandler<BasePluginConfiguration>? _configurationHandler;
@@ -39,6 +50,8 @@ public sealed class ListResyncListener : IHostedService, IDisposable
     /// <param name="lifetime">Tells when the server has started.</param>
     /// <param name="timeProvider">Time source of the quiet delay between library changes.</param>
     /// <param name="logger">Logger.</param>
+    /// <param name="store">The imported lists.</param>
+    /// <param name="backup">The copy of the configuration, which tells when the configuration may be lost.</param>
     public ListResyncListener(
         ILibraryManager libraryManager,
         ITaskManager taskManager,
@@ -47,8 +60,13 @@ public sealed class ListResyncListener : IHostedService, IDisposable
         SectionResultCache pages,
         IHostApplicationLifetime lifetime,
         TimeProvider timeProvider,
-        ILogger<ListResyncListener> logger)
+        ILogger<ListResyncListener> logger,
+        ImportedListStore store,
+        ConfigurationBackup backup)
     {
+        _store = store;
+        _backup = backup;
+        _purgeTimer = timeProvider.CreateTimer(_ => PurgeDeletedLists(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _libraryManager = libraryManager;
         _taskManager = taskManager;
         _matching = matching;
@@ -78,6 +96,8 @@ public sealed class ListResyncListener : IHostedService, IDisposable
         _startRun.Register(_lifetime, _ =>
         {
             EventHandlerGuard.Run(_logger, nameof(ListMatchingService.QueuePending), _matching.QueuePending);
+            PurgeDeletedLists();
+            _purgeTimer.Change(PurgeInterval, PurgeInterval);
             return Task.CompletedTask;
         });
         return Task.CompletedTask;
@@ -99,6 +119,7 @@ public sealed class ListResyncListener : IHostedService, IDisposable
         }
 
         _startRun.Stop();
+        _purgeTimer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _stopping.Cancel();
         return Task.CompletedTask;
     }
@@ -107,9 +128,22 @@ public sealed class ListResyncListener : IHostedService, IDisposable
     public void Dispose()
     {
         _libraryChanges.Dispose();
+        _purgeTimer.Dispose();
         _startRun.Dispose();
         _stopping.Dispose();
     }
+
+    /// <summary>
+    /// Erases the files of the lists deleted <see cref="DeletedListLifetime"/> ago. While a blank
+    /// configuration waits for the administrator to restore the copy of the former one, no section shows
+    /// any list: the lists are then left alone.
+    /// </summary>
+    internal void PurgeDeletedLists() =>
+        EventHandlerGuard.Run(_logger, nameof(PurgeDeletedLists), () =>
+        {
+            // Asked list by list inside the purge: a section saved meanwhile is seen.
+            _store.Purge(id => _collections.AttachedLists().Contains(id), DeletedListLifetime, markUnattached: !_backup.IsResetPending);
+        });
 
     /// <summary>Brings the collection of every list a section shows in line with its matching.</summary>
     /// <returns>A task that ends when every collection was looked at.</returns>

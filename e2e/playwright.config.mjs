@@ -25,8 +25,8 @@ export default defineConfig({
         // Request budgets and navigation do not depend on the viewport and run in root only.
         {
             name: 'mobile',
-            testMatch: /(home|errors|featured|navigation)\.spec/,
-            grep: /F-25|one pane at a time|F-40|KTW-04|KTW-01\.a banner|FIAB-01\.a|PERF-02|A-10/,
+            testMatch: /(home|errors|featured|navigation|lists)\.spec/,
+            grep: /F-25|one pane at a time|F-40|KTW-04|KTW-01\.a banner|FIAB-01\.a|PERF-02|A-10|an imported list becomes/,
             use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }
         },
         { name: 'baseurl', testMatch: /baseurl\.spec/ },

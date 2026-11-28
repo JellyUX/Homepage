@@ -51,6 +51,16 @@ public interface IFileSystem
     /// <param name="path">The directory path to create.</param>
     void CreateDirectory(string path);
 
+    /// <summary>Deletes a directory with everything under it; by default, the files it holds.</summary>
+    /// <param name="path">The directory path to delete.</param>
+    void DeleteDirectory(string path)
+    {
+        foreach (var file in GetFiles(path, "*", SearchOption.AllDirectories))
+        {
+            Delete(file);
+        }
+    }
+
     /// <summary>Determines whether the given directory exists.</summary>
     /// <param name="path">The directory path to check.</param>
     /// <returns>True if the directory exists.</returns>

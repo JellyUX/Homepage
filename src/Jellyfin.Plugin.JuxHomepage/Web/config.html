@@ -113,6 +113,16 @@
                         <input id="numDeferredFreshness" type="number" min="6" max="168" class="emby-input" />
                     </div>
                 </div>
+                <div class="verticalSection">
+                    <h3 class="sectionTitle" data-i18n="admin.data.title">Backup</h3>
+                    <p class="fieldDescription" data-i18n="admin.data.help">The backup of Jellyfin does not hold the imported lists nor the settings of each user. The export does, with the configuration and its API keys.</p>
+                    <div class="jux-admin-list-actions">
+                        <button type="button" id="juxBtnExport" class="emby-button raised"><span data-i18n="admin.data.export">Export</span></button>
+                        <button type="button" id="juxBtnImport" class="emby-button raised"><span data-i18n="admin.data.import">Import</span></button>
+                    </div>
+                    <input type="file" id="juxImportFile" accept=".zip,application/zip" hidden />
+                    <div class="fieldDescription jux-admin-field-error" id="juxDataError" role="alert" hidden></div>
+                </div>
             </div>
 
             <div id="juxPanel_sections" class="jux-admin-panel" role="tabpanel" aria-labelledby="juxTab_sections" tabindex="0" hidden>

@@ -18,6 +18,7 @@ public sealed class RouteContractTests
         "DELETE | JuxHomepage/Lists/{id} | id:FromRoute,deleteCollection:FromQuery,collections:FromServices | RequiresElevation | Task<IActionResult> | 204,404,409,500",
         "DELETE | JuxHomepage/Lists/{id}/Corrections | id:FromRoute | RequiresElevation | IActionResult | 204,404",
         "GET | JuxHomepage/Admin/Catalog |  | RequiresElevation | ActionResult<WidgetCatalog> | 200",
+        "GET | JuxHomepage/Admin/Export | archive:FromServices,timeProvider:FromServices | RequiresElevation | ActionResult | 200,404",
         "GET | JuxHomepage/Admin/Warnings | coexistenceWarnings:FromServices,lists:FromServices | RequiresElevation | ActionResult<IReadOnlyList<String>> | 200",
         "GET | JuxHomepage/Collections/IncludedIn/{itemId} | itemId:FromRoute | authenticated | Task<ActionResult<IReadOnlyList<CollectionRef>>> | 200",
         "GET | JuxHomepage/Lists |  | RequiresElevation | ActionResult<IReadOnlyList<ImportedListSummary>> | 200",
@@ -43,6 +44,7 @@ public sealed class RouteContractTests
         "GET | JuxHomepage/Watchlist/Items | userId:FromQuery,sortBy:FromQuery,sortOrder:FromQuery,includeItemTypes:FromQuery,searchTerm:FromQuery,startIndex:FromQuery,limit:FromQuery | authenticated | Task<ActionResult<WidgetResult>> | 200,403",
         "GET | JuxHomepage/Widget/{widgetType}/values | widgetType:FromRoute,userId:FromQuery,search:FromQuery | RequiresElevation | ActionResult<IReadOnlyList<AdminWidgetValue>> | 200,400,404",
         "GET | JuxHomepage/{fileName} | fileName:FromRoute | anonymous | IActionResult | 200,404",
+        "POST | JuxHomepage/Admin/Import | archive:FromServices,collections:FromServices,matching:FromServices | RequiresElevation | Task<ActionResult> | 204,400,404,413,500",
         "POST | JuxHomepage/Admin/RestoreConfiguration | backup:FromServices | RequiresElevation | ActionResult | 204,400,404",
         "POST | JuxHomepage/Lists | name:FromQuery | RequiresElevation | Task<ActionResult<ImportedListSummary>> | 201,400,409,413,500",
         "POST | JuxHomepage/Lists/{id}/Match | id:FromRoute | RequiresElevation | IActionResult | 202,404,409",
@@ -63,7 +65,7 @@ public sealed class RouteContractTests
     public void Routes_AreAllDiscovered()
     {
         // Guards against the reflection probe above silently describing nothing.
-        Assert.Equal(36, DescribeActions().Count);
+        Assert.Equal(38, DescribeActions().Count);
     }
 
     private static List<string> DescribeActions() =>

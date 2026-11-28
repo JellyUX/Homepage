@@ -122,6 +122,13 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             sp.GetRequiredService<IFileSystem>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<ImportedListStore>>()));
+        serviceCollection.AddSingleton(sp => new ConfigurationArchive(
+            Path.Combine(sp.GetRequiredService<IApplicationPaths>().DataPath, Plugin.DataFolderName),
+            sp.GetRequiredService<ImportedListStore>(),
+            sp.GetRequiredService<IUserConfigurationStore>(),
+            sp.GetRequiredService<IFileSystem>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<ConfigurationArchive>>()));
         serviceCollection.AddSingleton<ListCollectionService>();
         serviceCollection.AddSingleton<ListMatchingService>();
         serviceCollection.AddHostedService<ListResyncListener>();
