@@ -19,6 +19,12 @@ public sealed class FileSystem : IFileSystem
     public void WriteAllText(string path, string contents) => File.WriteAllText(path, contents);
 
     /// <inheritdoc/>
+    public byte[] ReadAllBytes(string path) => File.ReadAllBytes(path);
+
+    /// <inheritdoc/>
+    public void WriteAllBytes(string path, byte[] bytes) => File.WriteAllBytes(path, bytes);
+
+    /// <inheritdoc/>
     public void Move(string sourceFileName, string destFileName, bool overwrite) =>
         File.Move(sourceFileName, destFileName, overwrite);
 

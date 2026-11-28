@@ -25,6 +25,11 @@ internal sealed class InMemoryFileSystem : IFileSystem
     public void WriteAllText(string path, string contents) =>
         _files[path] = (contents, new DateTime(Interlocked.Increment(ref _clock), DateTimeKind.Utc));
 
+    // Bytes are held as one character each, so they come back unchanged.
+    public byte[] ReadAllBytes(string path) => Encoding.Latin1.GetBytes(ReadAllText(path));
+
+    public void WriteAllBytes(string path, byte[] bytes) => WriteAllText(path, Encoding.Latin1.GetString(bytes));
+
     public void Move(string sourceFileName, string destFileName, bool overwrite)
     {
         if (!_files.TryRemove(sourceFileName, out var file))

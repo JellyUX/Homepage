@@ -1,0 +1,166 @@
+using System.Text;
+using Jellyfin.Plugin.JuxHomepage.Controllers;
+using Jellyfin.Plugin.JuxHomepage.Lists;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace Jellyfin.Plugin.JuxHomepage.Tests.Controllers;
+
+// The import boundary (LIST-03): a file is stored whole or refused with its reason, and a refusal stores nothing.
+public sealed class JuxHomepageListsControllerTests : IDisposable
+{
+    private const string LetterboxdList =
+        "Letterboxd list export v7\r\n"
+        + "Date,Name,Tags,URL,Description\r\n"
+        + "2024-05-20,Award winners,,https://boxd.it/aaaa,\"<b>bold</b> <script>alert(1)</script>\"\r\n"
+        + "\r\n"
+        + "Position,Name,Year,URL,Description\r\n"
+        + "1,Wings,1927,https://boxd.it/1osO,\r\n";
+
+    private readonly string _dataFolder = Path.Combine(Path.GetTempPath(), "jux-lists-api-" + Guid.NewGuid());
+    private readonly FailingFileSystem _fileSystem = new();
+    private readonly ImportedListStore _store;
+
+    public JuxHomepageListsControllerTests()
+    {
+        _store = new ImportedListStore(_dataFolder, _fileSystem, new ManualTimeProvider(), NullLogger<ImportedListStore>.Instance);
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_dataFolder))
+        {
+            Directory.Delete(_dataFolder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task UploadList_StoresTheFileUnderAServerDrawnId_AndNeverKeepsTheDescriptionOutsideTheSource()
+    {
+        var bytes = Encoding.UTF8.GetBytes(LetterboxdList);
+
+        var result = await Controller(bytes).UploadList(null, CancellationToken.None);
+
+        var created = Assert.IsType<ObjectResult>(result.Result);
+        Assert.Equal(StatusCodes.Status201Created, created.StatusCode);
+        var summary = Assert.IsType<ImportedListSummary>(created.Value);
+        Assert.Equal("Award winners", summary.Name);
+        Assert.Equal(1, summary.EntryCount);
+        Assert.False(summary.Damaged);
+        Assert.Equal(bytes, _store.ReadSource(summary.Id));
+        var folder = Path.Combine(_dataFolder, "lists", summary.Id.ToString("N"));
+        Assert.All(
+            Directory.GetFiles(folder).Where(path => Path.GetFileName(path) != ImportedListStore.SourceFileName),
+            path => Assert.DoesNotContain("script", File.ReadAllText(path), StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(summary, Assert.Single(Lists()));
+    }
+
+    [Fact]
+    public async Task UploadList_NameOfTheRequest_WinsOverTheFile_WithoutControlCharacters()
+    {
+        var result = await Controller(Encoding.UTF8.GetBytes(LetterboxdList)).UploadList("  My\u0007 list\r\n", CancellationToken.None);
+
+        Assert.Equal("My list", Assert.IsType<ImportedListSummary>(Assert.IsType<ObjectResult>(result.Result).Value).Name);
+    }
+
+    [Theory]
+    [InlineData("Date,Content\r\n2024-01-02,something\r\n", "UnknownHeader")]
+    [InlineData("Title,Year\r\n\"Never closed,1999\r\n", "MalformedQuotes")]
+    [InlineData("", "Empty")]
+    public async Task UploadList_FileThatIsNotAList_Answers400WithTheReasonAndStoresNothing(string csv, string reason)
+    {
+        var result = await Controller(Encoding.UTF8.GetBytes(csv)).UploadList(null, CancellationToken.None);
+
+        var refused = Assert.IsType<BadRequestObjectResult>(result.Result);
+        Assert.Equal(new ImportedListError(reason), refused.Value);
+        Assert.False(Directory.Exists(Path.Combine(_dataFolder, "lists")));
+    }
+
+    [Fact]
+    public async Task UploadList_BinaryOrBadlyEncodedFile_Answers400()
+    {
+        var binary = await Controller([0x50, 0x4B, 0x03, 0x04, 0x00, 0x00]).UploadList(null, CancellationToken.None);
+        var latin1 = await Controller([.. Encoding.UTF8.GetBytes("Title\r\nCaf"), 0xE9]).UploadList(null, CancellationToken.None);
+
+        Assert.Equal(new ImportedListError("NotText"), Assert.IsType<BadRequestObjectResult>(binary.Result).Value);
+        Assert.Equal(new ImportedListError("NotUtf8"), Assert.IsType<BadRequestObjectResult>(latin1.Result).Value);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UploadList_OneByteOverTheLimit_Answers413_WhetherTheLengthIsDeclaredOrNot(bool declared)
+    {
+        var bytes = new byte[ListCsvReader.MaxBytes + 1];
+        Array.Fill(bytes, (byte)'a');
+        var controller = Controller(bytes);
+        controller.Request.ContentLength = declared ? bytes.Length : null;
+
+        var result = await controller.UploadList(null, CancellationToken.None);
+
+        var refused = Assert.IsType<ObjectResult>(result.Result);
+        Assert.Equal(StatusCodes.Status413PayloadTooLarge, refused.StatusCode);
+        Assert.Equal(new ImportedListError("TooLarge"), refused.Value);
+        Assert.Empty(Lists());
+    }
+
+    [Fact]
+    public async Task UploadList_WhenTheDiskRefusesTheWrite_Answers500()
+    {
+        _fileSystem.FailWrites = true;
+
+        var result = await Controller(Encoding.UTF8.GetBytes(LetterboxdList)).UploadList(null, CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status500InternalServerError, Assert.IsType<ObjectResult>(result.Result).StatusCode);
+    }
+
+    [Fact]
+    public async Task ReplaceListSource_KeepsTheList_AndRefusesAnUnknownIdOrABadFileWithoutTouchingIt()
+    {
+        var created = await Controller(Encoding.UTF8.GetBytes(LetterboxdList)).UploadList(null, CancellationToken.None);
+        var id = ((ImportedListSummary)((ObjectResult)created.Result!).Value!).Id;
+        var newer = Encoding.UTF8.GetBytes("Title,Year\r\nSunrise,1927\r\nWings,1927\r\n");
+
+        var unknown = await Controller(newer).ReplaceListSource(Guid.NewGuid(), CancellationToken.None);
+        var refused = await Controller(Encoding.UTF8.GetBytes("Date,Content\r\n")).ReplaceListSource(id, CancellationToken.None);
+
+        Assert.IsType<NotFoundResult>(unknown.Result);
+        Assert.IsType<BadRequestObjectResult>(refused.Result);
+        Assert.Equal(Encoding.UTF8.GetBytes(LetterboxdList), _store.ReadSource(id));
+
+        var replaced = await Controller(newer).ReplaceListSource(id, CancellationToken.None);
+
+        var summary = Assert.IsType<ImportedListSummary>(Assert.IsType<OkObjectResult>(replaced.Result).Value);
+        Assert.Equal(id, summary.Id);
+        Assert.Equal("Award winners", summary.Name);
+        Assert.Equal(2, summary.EntryCount);
+        Assert.Equal(newer, _store.ReadSource(id));
+    }
+
+    [Fact]
+    public async Task GetLists_DamagedList_IsListedAsDamaged()
+    {
+        var created = await Controller(Encoding.UTF8.GetBytes(LetterboxdList)).UploadList(null, CancellationToken.None);
+        var id = ((ImportedListSummary)((ObjectResult)created.Result!).Value!).Id;
+        File.WriteAllText(Path.Combine(_dataFolder, "lists", id.ToString("N"), ImportedListStore.ListFileName), "{");
+
+        var listed = Assert.Single(Lists());
+
+        Assert.Equal(id, listed.Id);
+        Assert.True(listed.Damaged);
+        Assert.True(_store.HasDamagedFile());
+    }
+
+    private IReadOnlyList<ImportedListSummary> Lists() =>
+        Assert.IsAssignableFrom<IReadOnlyList<ImportedListSummary>>(
+            Assert.IsType<OkObjectResult>(new JuxHomepageListsController(_store).GetLists().Result).Value);
+
+    private JuxHomepageListsController Controller(byte[] body)
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Body = new MemoryStream(body);
+        return new JuxHomepageListsController(_store) { ControllerContext = new ControllerContext { HttpContext = context } };
+    }
+}

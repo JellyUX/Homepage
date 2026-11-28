@@ -4,6 +4,7 @@ using Jellyfin.Plugin.JuxHomepage.Controllers;
 using Jellyfin.Plugin.JuxHomepage.Inject;
 using Jellyfin.Plugin.JuxHomepage.IO;
 using Jellyfin.Plugin.JuxHomepage.Library;
+using Jellyfin.Plugin.JuxHomepage.Lists;
 using Jellyfin.Plugin.JuxHomepage.Localization;
 using Jellyfin.Plugin.JuxHomepage.Watchlist;
 using Jellyfin.Plugin.JuxHomepage.Widgets;
@@ -116,6 +117,11 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<StoredHomeScreens>>()));
         serviceCollection.AddSingleton<StoredSectionReader>();
+        serviceCollection.AddSingleton(sp => new ImportedListStore(
+            Path.Combine(sp.GetRequiredService<IApplicationPaths>().DataPath, Plugin.DataFolderName),
+            sp.GetRequiredService<IFileSystem>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<ImportedListStore>>()));
         // WidgetService takes the scoring service as its personalization state, passed here rather than
         // registered a second time as IPersonalizationState, so one owner disposes it once. Its other
         // collaborators are resolved from the container.

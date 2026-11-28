@@ -27,6 +27,16 @@ public interface IFileSystem
     /// <param name="contents">The text to write.</param>
     void WriteAllText(string path, string contents);
 
+    /// <summary>Reads the entire contents of a file as bytes.</summary>
+    /// <param name="path">The file path to read.</param>
+    /// <returns>The file contents.</returns>
+    byte[] ReadAllBytes(string path);
+
+    /// <summary>Writes bytes to a file, creating or overwriting it.</summary>
+    /// <param name="path">The file path to write.</param>
+    /// <param name="bytes">The bytes to write.</param>
+    void WriteAllBytes(string path, byte[] bytes);
+
     /// <summary>Moves (renames) a file, optionally overwriting the destination.</summary>
     /// <param name="sourceFileName">The source file path.</param>
     /// <param name="destFileName">The destination file path.</param>

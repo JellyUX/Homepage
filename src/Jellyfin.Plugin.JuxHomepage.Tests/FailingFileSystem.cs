@@ -48,6 +48,27 @@ internal sealed class FailingFileSystem : IFileSystem
         _inner.WriteAllText(path, contents);
     }
 
+    public byte[] ReadAllBytes(string path)
+    {
+        Reads++;
+        if (FailReads)
+        {
+            throw new IOException("The file is being used by another process.");
+        }
+
+        return _inner.ReadAllBytes(path);
+    }
+
+    public void WriteAllBytes(string path, byte[] bytes)
+    {
+        if (FailWrites)
+        {
+            throw new IOException("No space left on device.");
+        }
+
+        _inner.WriteAllBytes(path, bytes);
+    }
+
     public void Move(string sourceFileName, string destFileName, bool overwrite) => _inner.Move(sourceFileName, destFileName, overwrite);
 
     public void Delete(string path) => _inner.Delete(path);

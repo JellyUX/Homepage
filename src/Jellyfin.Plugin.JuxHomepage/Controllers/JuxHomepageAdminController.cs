@@ -2,6 +2,7 @@ using System.Globalization;
 using Jellyfin.Plugin.JuxHomepage.Configuration;
 using Jellyfin.Plugin.JuxHomepage.Inject;
 using Jellyfin.Plugin.JuxHomepage.Library.Models;
+using Jellyfin.Plugin.JuxHomepage.Lists;
 using Jellyfin.Plugin.JuxHomepage.Localization;
 using Jellyfin.Plugin.JuxHomepage.Rewards;
 using Jellyfin.Plugin.JuxHomepage.TMDb;
@@ -28,6 +29,9 @@ namespace Jellyfin.Plugin.JuxHomepage.Controllers;
 [Route("JuxHomepage")]
 public class JuxHomepageAdminController : ControllerBase
 {
+    /// <summary>The warning code of a damaged imported list file (label <c>admin.warning.ListDamaged</c>).</summary>
+    internal const string ListDamagedWarning = "ListDamaged";
+
     /// <summary>
     /// How long an admin lookup (TMDb and Wikidata search, TMDb countries and genres) waits for the external
     /// service before answering empty, instead of the 30 s x 2 (TMDb) or 90 s (Wikidata) of the HTTP clients
@@ -86,16 +90,21 @@ public class JuxHomepageAdminController : ControllerBase
     /// <summary>
     /// Returns the integration warning codes the admin page shows in its banner (missing
     /// FileTransformation, Custom Tabs installed), then one <c>TMDb{kind}</c> code per kind of failure that
-    /// left a TMDb list empty (FIAB-10.c, DEC-P10-1), computed on each call.
+    /// left a TMDb list empty (FIAB-10.c, DEC-P10-1), then <see cref="ListDamagedWarning"/> when a stored
+    /// file of an imported list cannot be read (LIST-02), computed on each call.
     /// </summary>
     /// <param name="coexistenceWarnings">The warning source.</param>
+    /// <param name="lists">The imported lists.</param>
     /// <returns>The warning codes, empty when JellyUX can run normally.</returns>
     [HttpGet("Admin/Warnings")]
     [Authorize(Policy = Policies.RequiresElevation)]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    public ActionResult<IReadOnlyList<string>> GetAdminWarnings([FromServices] CoexistenceWarnings coexistenceWarnings)
+    public ActionResult<IReadOnlyList<string>> GetAdminWarnings(
+        [FromServices] CoexistenceWarnings coexistenceWarnings,
+        [FromServices] ImportedListStore lists)
     {
-        return Ok(coexistenceWarnings.Get().Concat(TMDbWarningCodes(_tmdbCacheService)).ToList().AsReadOnly());
+        var codes = coexistenceWarnings.Get().Concat(TMDbWarningCodes(_tmdbCacheService));
+        return Ok((lists.HasDamagedFile() ? codes.Append(ListDamagedWarning) : codes).ToList().AsReadOnly());
     }
 
     /// <summary>

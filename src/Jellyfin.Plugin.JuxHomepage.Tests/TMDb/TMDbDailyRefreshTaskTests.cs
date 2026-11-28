@@ -165,6 +165,10 @@ public sealed class TMDbDailyRefreshTaskTests : IDisposable
 
         public void WriteAllText(string path, string contents) => _inner.WriteAllText(path, contents);
 
+        public byte[] ReadAllBytes(string path) => _inner.ReadAllBytes(path);
+
+        public void WriteAllBytes(string path, byte[] bytes) => _inner.WriteAllBytes(path, bytes);
+
         public void Move(string sourceFileName, string destFileName, bool overwrite)
         {
             _inner.Move(sourceFileName, destFileName, overwrite);
