@@ -11,7 +11,8 @@ const {
     _buildItemsQuery,
     _hasMoreItems,
     _syncSession,
-    _toggle
+    _toggle,
+    _keepOnScreen
 } = juxCardHooks;
 
 describe('_iconName', () => {
@@ -174,6 +175,45 @@ describe('_hasMoreItems', () => {
     it('returns false once startIndex reaches the total record count', () => {
         expect(_hasMoreItems(250, 250)).toBe(false);
         expect(_hasMoreItems(300, 250)).toBe(false);
+    });
+});
+
+// FIAB-05.a: Jellyfin places the card menu from its height before the Watchlist entry is added; the
+// menu is moved up the way Jellyfin does it, 20 px above the bottom of the screen and never above 10 px.
+describe('_keepOnScreen', () => {
+    const sheet = (top, height) => {
+        const el = document.createElement('div');
+        el.style.position = 'fixed';
+        if (top !== null) {
+            el.style.top = top + 'px';
+        }
+        Object.defineProperty(el, 'offsetHeight', { value: height });
+        return el;
+    };
+
+    it('moves a menu that the added entry pushed past the bottom of the screen up', () => {
+        const el = sheet(700, 160);
+        _keepOnScreen(el, 844);
+        expect(el.style.top).toBe('664px');
+    });
+
+    it('leaves a menu that fits where Jellyfin put it', () => {
+        const el = sheet(100, 160);
+        _keepOnScreen(el, 844);
+        expect(el.style.top).toBe('100px');
+    });
+
+    it('keeps a menu taller than the screen 10 px from the top', () => {
+        const el = sheet(50, 900);
+        _keepOnScreen(el, 844);
+        expect(el.style.top).toBe('10px');
+    });
+
+    it('leaves a menu Jellyfin did not place (TV, full screen) alone', () => {
+        const el = sheet(null, 900);
+        _keepOnScreen(el, 844);
+        expect(el.style.top).toBe('');
+        expect(() => _keepOnScreen(null, 844)).not.toThrow();
     });
 });
 

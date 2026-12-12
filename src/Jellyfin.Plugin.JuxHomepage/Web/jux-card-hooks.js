@@ -370,6 +370,22 @@
         } else {
             ref.parentElement.insertBefore(button, ref);
         }
+        _keepOnScreen(scroller.closest('.actionSheet'), window.innerHeight);
+    }
+
+    // Jellyfin places a menu opened from a card or a button from the height it has before the entry is
+    // added (a fixed top), so the added entry could push its last line off the bottom of a phone screen
+    // (FIAB-05). The menu is moved up the way Jellyfin does it: 20 px above the bottom, never above 10 px.
+    // A menu Jellyfin did not place (TV, full screen) has no top of its own and is left alone.
+    function _keepOnScreen(sheet, screenHeight) {
+        var top = sheet && sheet.style.position === 'fixed' ? parseFloat(sheet.style.top) : NaN;
+        if (isNaN(top)) {
+            return;
+        }
+        var overflow = top + sheet.offsetHeight - (screenHeight - 20);
+        if (overflow > 0) {
+            sheet.style.top = Math.max(top - overflow, 10) + 'px';
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -848,7 +864,8 @@
             _buildItemsQuery: _buildItemsQuery,
             _hasMoreItems: _hasMoreItems,
             _syncSession: _syncSession,
-            _toggle: _toggle
+            _toggle: _toggle,
+            _keepOnScreen: _keepOnScreen
         };
     }
 })();
