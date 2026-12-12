@@ -28,8 +28,9 @@ A modular home screen engine for Jellyfin that replaces the default home page wi
   2.x build for 10.11 left on a Jellyfin 12 server shows empty sections, and the dashboard activity log
   names each section that failed for this reason once JellyUX has tried to read it.
 - **Layouts**: the detail page keeps the collections section Jellyfin has of its own instead of adding
-  the JellyUX one. The tabs (Watchlist, History, Statistics) show in both layouts (see
-  [Moving to Jellyfin 12](#moving-to-jellyfin-12)), and the breadcrumb of a detail page lies under the
+  the JellyUX one. The tabs (Watchlist, History, Statistics) show in the Modern and Legacy layouts (see
+  [Moving to Jellyfin 12](#moving-to-jellyfin-12)); the TV layout of the web client keeps the native home
+  and its native tabs. The breadcrumb of a detail page lies under the
   top bar of the Modern layout. The JellyUX infinite scroll of the movie and series lists of a library
   works in the Legacy layouts; the Modern layout keeps its page buttons. Coming back to the home page,
   Jellyfin builds it anew: JellyUX paints the sections it read in the last 5 minutes again, and reads
@@ -60,7 +61,8 @@ A modular home screen engine for Jellyfin that replaces the default home page wi
 4. The JellyUX tabs follow the layout of each browser (user settings, **Display**, **Display mode**).
    In the Modern layout, the default of Jellyfin 12, they are entries of the top bar next to
    **Favorites**, and of the menu drawer on a narrow screen. In **Desktop (Legacy)** or
-   **Mobile (Legacy)** they stay in the tab bar of the home page. Jellyfin may
+   **Mobile (Legacy)** they stay in the tab bar of the home page. In **TV**, the home page stays native,
+   without them. Jellyfin may
    drop the Legacy layout in a later release; the Modern entries do not depend on it.
    Another plugin that also adds Modern entries to the home page tabs (Custom Tabs) takes the same
    positions (`#/home?tab=2` and after): keep one of the two.

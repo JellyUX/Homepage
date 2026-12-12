@@ -82,6 +82,26 @@ describe('createTabs', () => {
         });
     });
 
+    // CPT-05.a: the TV layout keeps the native home, and so its native tabs only; an address naming a
+    // JellyUX tab (a bookmark) shows the native home instead of a pane without its button.
+    it('adds no button in the TV layout, and shows the native home for the address of a JellyUX tab', () => {
+        renderHomePage();
+        window.location.hash = '#/home?tab=3';
+        const home = document.querySelector('.emby-tab-button[data-index="0"]');
+        const click = vi.spyOn(home, 'click');
+        document.documentElement.classList.add('layout-tv');
+
+        try {
+            injector().createTabs();
+        } finally {
+            document.documentElement.classList.remove('layout-tv');
+        }
+
+        expect(juxButtons()).toEqual([]);
+        expect(window.location.hash).toBe('#/home');
+        expect(click).toHaveBeenCalledTimes(1);
+    });
+
     it.each([
         ['en', 'en'],
         ['fr-FR', 'fr'],
@@ -340,6 +360,12 @@ describe('retired tab address', () => {
         expect(injector().retiredTabTarget(hash)).toBeNull();
     });
 
+    // COH-01.a: Jellyfin Enhanced adds its pages as native tabs from index 5, and names the page of its
+    // links with jeTab: such a link is not an old JellyUX one.
+    it.each(['#/home?tab=5&jeTab=hidden-content', '#/home?jeTab=calendar&tab=5', '#/home.html?serverId=s&tab=5&jeTab=x'])('leaves the Jellyfin Enhanced link %s alone', (hash) => {
+        expect(injector().retiredTabTarget(hash)).toBeNull();
+    });
+
     it('replaces the address of an old Statistics link followed in the app, with no view shown (Modern home)', async () => {
         window.location.hash = '#/home';
         window.location.hash = '#/home?tab=5';
@@ -451,6 +477,33 @@ describe('JellyUX tab named by the address the page loads on', () => {
 
         expect(window.location.hash).toBe('#/home?tab=4');
         expect(clicks).toEqual(['native-0', 'jux-tabbtn-statistics']);
+    });
+
+    // CPT-05.a: the TV layout has no JellyUX button to open the tab with: the native home stays, without
+    // the address of the tab coming back.
+    it('shows the native home in the TV layout, and keeps the address without the tab', async () => {
+        await loadOn('#/home?tab=3');
+        document.documentElement.classList.add('layout-tv');
+        try {
+            vi.advanceTimersByTime(100);
+            window.JellyfinAPI = { cardBuilder: {} };
+            vi.advanceTimersByTime(100 * 101);
+        } finally {
+            document.documentElement.classList.remove('layout-tv');
+        }
+
+        expect(window.location.hash).toBe('#/home');
+        expect(clicks).toEqual(['native-0']);
+    });
+
+    // COH-01.a: a Jellyfin Enhanced page needs no JellyUX card builder, and Jellyfin Enhanced drops jeTab
+    // from an address that lost its tab.
+    it('leaves the address of a Jellyfin Enhanced tab as it is', async () => {
+        await loadOn('#/home?tab=5&jeTab=hidden-content');
+        vi.advanceTimersByTime(100 * 101);
+
+        expect(window.location.hash).toBe('#/home?tab=5&jeTab=hidden-content');
+        expect(clicks).toEqual([]);
     });
 
     it('leaves the address of a native tab alone', async () => {

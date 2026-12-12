@@ -35,9 +35,10 @@ if (typeof window.juxTabInjector === 'undefined') {
 
         // FEAT-03.b: Progress became a sub-tab of History, so Statistics moved from tab 5 to tab 4. The
         // address of an old link to tab 5, or null when the address names a live tab (3 and 4 still do,
-        // so they are kept).
+        // so they are kept). Jellyfin Enhanced adds its pages as native tabs from tab 5 and names the page
+        // of its links with jeTab: those are left alone.
         retiredTabTarget: function (hash) {
-            if (!/^#\/home(\.html)?\?/.test(hash || '') || !/[?&]tab=5(&|$)/.test(hash)) {
+            if (!/^#\/home(\.html)?\?/.test(hash || '') || !/[?&]tab=5(&|$)/.test(hash) || /[?&]jeTab=/.test(hash)) {
                 return null;
             }
             return hash.replace(/([?&])tab=5(?=&|$)/, '$1tab=4');
@@ -78,8 +79,8 @@ if (typeof window.juxTabInjector === 'undefined') {
 
         createTabs: function () {
             var tabsSlider = document.querySelector('.emby-tabs-slider');
-            // Turned off for this user (TODO_V4.md 8.3): the home view keeps its native tabs only.
-            if (!tabsSlider || (window.JuxCore && window.JuxCore.isOffForUser())) {
+            if (!tabsSlider || _nativeTabsOnly()) {
+                _leaveJuxTab(tabsSlider);
                 return;
             }
 
@@ -148,14 +149,15 @@ if (typeof window.juxTabInjector === 'undefined') {
     // (Legacy bar, or the hidden native bar of the Modern layout, unknown yet: isModern reads the header);
     // the address keeps no tab meanwhile, so createTabs opens nothing early. Once the card builder exists
     // the address is put back and the tab opened (button, or jux-tab-modern.js). Tab 5 -> 4 (FEAT-03.b).
-    // A page that left the home address meanwhile (signed out: the login page) is left alone (R11).
+    // A page that left the home address meanwhile (signed out: the login page) is left alone (R11), and
+    // so is the address of a Jellyfin Enhanced tab (jeTab), which needs no card builder.
     var _DEFERRED_POLL_MS = 100;
     var _DEFERRED_MAX_TRIES = 100;
 
     function _deferAddressedTab() {
         var hash = window.juxTabInjector.retiredTabTarget(window.location.hash) || window.location.hash;
         var match = /^#\/home(?:\.html)?\?(?:[^#]*&)?tab=(\d+)(?:&|$)/.exec(hash);
-        if (!match || Number(match[1]) < 2 || window.JellyfinAPI) {
+        if (!match || Number(match[1]) < 2 || window.JellyfinAPI || /[?&]jeTab=/.test(hash)) {
             return;
         }
         var home = hash.replace(/([?&])tab=\d+(&|$)/, function (all, before, after) {
@@ -180,12 +182,12 @@ if (typeof window.juxTabInjector === 'undefined') {
     }
 
     function _openDeferredTab(hash, home, tries, homeShown) {
-        if (window.location.hash !== home) {
+        if (window.location.hash !== home || _keptNativeHome()) {
             return;
         }
         var modern = _modernLayout();
         var bar = _deferredBar(modern);
-        homeShown = homeShown || _clickNativeHome(bar);
+        homeShown = _clickNativeHome(bar, homeShown);
         var ready = bar && window.JellyfinAPI;
         if (!ready && tries < _DEFERRED_MAX_TRIES) {
             setTimeout(function () { _openDeferredTab(hash, home, tries + 1, homeShown); }, _DEFERRED_POLL_MS);
@@ -199,16 +201,28 @@ if (typeof window.juxTabInjector === 'undefined') {
         }
     }
 
+    // No JellyUX button to open the deferred tab with (TV, JellyUX off for the user): the native home stays,
+    // its address without the tab; true once done.
+    function _keptNativeHome() {
+        var slider = document.querySelector('.emby-tabs-slider');
+        if (!slider || !_nativeTabsOnly()) {
+            return false;
+        }
+        _clickFirstTab(slider);
+        return true;
+    }
+
     // Clicks the native Home button, the first of the bar (the JellyUX ones come after the native ones),
-    // once the bar is there and the card builder still missing; true once done, so it happens once.
-    function _clickNativeHome(bar) {
+    // once the bar is there and the card builder still missing; true once done (done: already), so it
+    // happens once.
+    function _clickNativeHome(bar, done) {
+        if (done) {
+            return true;
+        }
         if (!bar || window.JellyfinAPI) {
             return false;
         }
-        var homeButton = bar.querySelector('.emby-tab-button');
-        if (homeButton) {
-            homeButton.click();
-        }
+        _clickFirstTab(bar);
         return true;
     }
 
@@ -222,6 +236,35 @@ if (typeof window.juxTabInjector === 'undefined') {
         if (button && !button.classList.contains('emby-tab-button-active')) {
             button.click();
         }
+    }
+
+    // An address naming a JellyUX tab where the bar has no JellyUX button (TV, JellyUX off for the user): the
+    // router showed the tab's pane, the native home is shown instead and the address drops the tab.
+    function _leaveJuxTab(tabsSlider) {
+        var match = tabsSlider && _nativeTabsOnly() && /^#\/home(?:\.html)?\?(?:[^#]*&)?tab=(\d+)(?:&|$)/.exec(window.location.hash);
+        var index = match ? Number(match[1]) : -1;
+        var named = window.juxTabInjector.tabs.some(function (tab) { return _paneIndex(tab.paneId) === index; });
+        if (!named) {
+            return;
+        }
+        var home = window.location.hash.replace(/([?&])tab=\d+(&|$)/, function (all, before, after) {
+            return after ? before : '';
+        }).replace(/\?$/, '');
+        window.history.replaceState(window.history.state, '', home);
+        _clickFirstTab(tabsSlider);
+    }
+
+    function _clickFirstTab(tabsSlider) {
+        var homeButton = tabsSlider.querySelector('.emby-tab-button');
+        if (homeButton) {
+            homeButton.click();
+        }
+    }
+
+    // Turned off for this user (TODO_V4.md 8.3), or the TV layout, whose home stays native (jux-homepage.js):
+    // the home view keeps its native tabs only.
+    function _nativeTabsOnly() {
+        return (window.JuxCore && window.JuxCore.isOffForUser()) || document.documentElement.classList.contains('layout-tv');
     }
 
     // The home route with the Legacy tab bar. The Modern layout of Jellyfin 12 hides that bar:
