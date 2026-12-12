@@ -1,3 +1,11 @@
+## [3.1.1](https://github.com/JellyUX/Homepage/compare/v3.1.0...v3.1.1) (2026-12-12)
+
+### Bug Fixes
+
+* **cards:** keep a card menu on screen once the watchlist entry is added ([48198f8](https://github.com/JellyUX/Homepage/commit/48198f869a718eae3dc390acdd49a254e6bf893e))
+* **home:** keep Jellyfin Enhanced from treating every section as Next Up ([b47112e](https://github.com/JellyUX/Homepage/commit/b47112eaadb62d8a415624e0762a13913cddfcaa))
+* **tabs:** leave Jellyfin Enhanced tab links alone and keep the TV home native ([16fadca](https://github.com/JellyUX/Homepage/commit/16fadcac5deacfdddd6378af9a0643307d984227))
+
 ## [3.1.0](https://github.com/JellyUX/Homepage/compare/v3.0.0...v3.1.0) (2026-11-28)
 
 ### Features
