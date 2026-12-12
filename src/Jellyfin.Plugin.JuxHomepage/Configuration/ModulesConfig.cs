@@ -25,8 +25,7 @@ public sealed class ModulesConfig
     public bool SeriesFlatten { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets a value indicating whether detail pages show the collections an item belongs to,
-    /// and collection pages get sort controls.
+    /// Gets or sets a value indicating whether collection pages get sort controls.
     /// </summary>
     public bool Collections { get; set; } = true;
 

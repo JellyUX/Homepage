@@ -44,7 +44,6 @@
     "collectionItemsContainer",
     "content-primary",
     "detailButton",
-    "detailPageSecondaryContainer",
     "detailVerticalSection",
     "dialog",
     "dialogBackdrop",
@@ -142,14 +141,12 @@
   ],
   "ids": [
     "childrenCollapsible",
-    "collectionsCollapsible",
     "favoritesTab",
     "indexPage",
     "listChildrenCollapsible",
     "moviesTab",
     "selectHomeSection1",
-    "seriesTab",
-    "similarCollapsible"
+    "seriesTab"
   ],
   "attributes": [
     "data-action",

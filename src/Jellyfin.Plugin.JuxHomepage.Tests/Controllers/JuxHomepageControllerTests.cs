@@ -30,7 +30,7 @@ using Xunit;
 
 namespace Jellyfin.Plugin.JuxHomepage.Tests.Controllers;
 
-// Covers the anonymous web resources (content, type, cache headers), Included In,
+// Covers the anonymous web resources (content, type, cache headers), the collections of an item,
 // and the per-user IDOR guard of every endpoint taking a userId (discovered by reflection, so a new
 // endpoint is covered without editing this file).
 public sealed class JuxHomepageControllerTests

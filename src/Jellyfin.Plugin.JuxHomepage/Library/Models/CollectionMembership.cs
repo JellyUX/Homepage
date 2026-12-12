@@ -4,7 +4,7 @@ namespace Jellyfin.Plugin.JuxHomepage.Library.Models;
 /// The set of collections (BoxSets) a single library item belongs to, one entry per item that
 /// belongs to at least one collection. Cached globally (not per-user) by
 /// <see cref="CollectionsIndexCacheService"/> as a reverse index (item -&gt; collections), for the
-/// "Included In" feature on an item's detail page (TODO_V3.md Phase 7.2).
+/// breadcrumb of an item's detail page.
 /// </summary>
 public sealed class CollectionMembership
 {

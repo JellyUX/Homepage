@@ -1,15 +1,12 @@
 'use strict';
 
-// JellyUX collections: "Included In" section on the item detail page + sort controls on the
-// Collection (BoxSet) page. TODO_V3.md Phase 7.2.
+// JellyUX collections: sort controls on the Collection (BoxSet) page. TODO_V3.md Phase 7.2. The
+// collections an item belongs to are listed by the section Jellyfin 12 has of its own on the detail
+// page (COMPAT-07).
 //
 // Page-hook idiom: same as jux-series-flatten.js -- JuxCore.watchDetailPages (item id read from
 // location.hash, the shared body MutationObserver, a hashchange re-arm). Confirmed with the user to keep this over
 // KefinTweaks' window.Emby.Page.onViewShow monkey-patch.
-//
-// Backend: the reverse index (item -> collections it belongs to) already existed since TODO_V3.md
-// Phase 4.3 (Library/CollectionsIndexCacheService.cs, refreshed daily) -- this file only consumes the
-// new GET JuxHomepage/Collections/IncludedIn/{itemId} endpoint added in Phase 7.2.
 (function () {
     if (typeof window.juxCollections !== 'undefined') {
         return;
@@ -24,28 +21,7 @@
     };
 
     function _run() {
-        _tryIncludedIn();
         _tryCollectionSort();
-    }
-
-    // The collections of the current item, built once per item on top of the detail-item cache of
-    // jux-core.js, which the breadcrumb shares (TODO_V4.md 5.1).
-    function _getIncludedIn(userId, itemId) {
-        return window.JuxCore.cached(itemId, 'collections:boxSets', function () {
-            return window.JuxCore.getIncludedIn(itemId).then(function (refs) {
-                if (!refs || refs.length === 0) {
-                    return [];
-                }
-                var ids = refs.map(function (r) { return r.CollectionId; }).join(',');
-                return window.ApiClient.getItems(userId, { Ids: ids, Fields: 'PrimaryImageAspectRatio' }).then(function (result) {
-                    return (result && result.Items) || [];
-                });
-            });
-        });
-    }
-
-    function _isSupportedForCollections(item) {
-        return !!item && (item.Type === 'Movie' || item.Type === 'Series');
     }
 
     function _isBoxSet(item) {
@@ -93,131 +69,6 @@
     }
 
     // -------------------------------------------------------------------------
-    // "Included In" -- item detail page (Movie/Series only)
-    // -------------------------------------------------------------------------
-
-    // Whether this page needs no JellyUX Included In section: already checked, already shown, or listed
-    // by Jellyfin 12 itself, whose detail template always holds #collectionsCollapsible (hidden while
-    // empty): JellyUX adds neither a second section nor its request there (COMPAT-07).
-    function _includedInSettled(activePage, itemId) {
-        if (activePage.querySelector('#collectionsCollapsible')) {
-            activePage.dataset.juxCollectionsChecked = itemId;
-        }
-        return activePage.dataset.juxCollectionsChecked === itemId || !!activePage.querySelector('.jux-collections-section');
-    }
-
-    function _tryIncludedIn() {
-        var itemId = window.JuxCore.currentDetailItemId();
-        if (!itemId) {
-            return;
-        }
-
-        var activePage = document.querySelector('.libraryPage:not(.hide)');
-        if (!activePage) {
-            return;
-        }
-
-        if (_includedInSettled(activePage, itemId)) {
-            return;
-        }
-
-        if (!window.ApiClient) {
-            return;
-        }
-
-        var userId = window.ApiClient.getCurrentUserId();
-        if (!userId) {
-            return;
-        }
-
-        // In-flight guard (JuxCore.runInFlight): without it, the calls of one mutation burst would all
-        // pass the checks above and each insert their own "Included In" section (confirmed live:
-        // produced 2 duplicate sections).
-        window.JuxCore.runInFlight(activePage, 'juxCollectionsPending', itemId, function () {
-            return _renderIncludedIn(activePage, userId, itemId);
-        });
-    }
-
-    function _renderIncludedIn(activePage, userId, itemId) {
-        return window.JuxCore.getItem(userId, itemId).then(function (item) {
-            if (!_isSupportedForCollections(item)) {
-                // Final: an item's Type never changes, so there's no point re-checking on every
-                // future mutation for this same item id.
-                activePage.dataset.juxCollectionsChecked = itemId;
-                return;
-            }
-
-            return _getIncludedIn(userId, itemId).then(function (boxSets) {
-                if (boxSets.length === 0) {
-                    // Genuinely final: this item belongs to no visible collection.
-                    activePage.dataset.juxCollectionsChecked = itemId;
-                    return;
-                }
-
-                var api = window.JellyfinAPI;
-                if (!api || !api.cardBuilder) {
-                    // Not final -- cardBuilder may only become available after a later Home visit
-                    // this session. Deliberately does NOT set juxCollectionsChecked, so the next
-                    // MutationObserver tick/hashchange retries (from the cached results, without a
-                    // new request) instead of leaving this permanently unrendered.
-                    return;
-                }
-
-                activePage.dataset.juxCollectionsChecked = itemId;
-
-                var section = _buildCollectionsSectionSkeleton(window.JuxCore.labels('collections').includedIn);
-                var itemsContainer = section.querySelector('.itemsContainer');
-                itemsContainer.innerHTML = api.cardBuilder.getCardsHtml({
-                    items: boxSets,
-                    // true ("overflow" shape) matches the larger card size native horizontal
-                    // scroller sections (e.g. More Like This) use on this page -- confirmed live
-                    // that `false` here rendered noticeably smaller cards than every native
-                    // section around it (portraitCard vs overflowPortraitCard).
-                    shape: api.getPortraitShape(true),
-                    showTitle: true,
-                    overlayText: false,
-                    centerText: true,
-                    lazy: true,
-                    lines: 2
-                });
-                window.JuxCore.observeCardImages(itemsContainer);
-
-                // Before More Like This; without it, at the end of .detailPageSecondaryContainer, which
-                // holds the sections of the page.
-                var similar = activePage.querySelector('#similarCollapsible');
-                var container = activePage.querySelector('.detailPageSecondaryContainer');
-                if (similar) {
-                    similar.parentNode.insertBefore(section, similar);
-                } else if (container) {
-                    container.appendChild(section);
-                }
-            });
-        }).catch(function (err) {
-            console.error('[JellyUX] Included In check failed:', err);
-        });
-    }
-
-    function _buildCollectionsSectionSkeleton(title) {
-        var wrapper = document.createElement('div');
-        wrapper.innerHTML =
-            // Confirmed live on jellyux-test: detail-page sections (Next Up, More Like This) use a
-            // bare <h2 class="sectionTitle sectionTitle-cards padded-right"> with no wrapping
-            // container -- the sectionTitleContainer/padded-left combo used for home-page widgets
-            // (jux-homepage.js) doesn't apply here and was adding ~60px of unwanted left indentation
-            // relative to every other section on this page.
-            '<div class="verticalSection detailVerticalSection jux-collections-section">' +
-            '<h2 class="sectionTitle sectionTitle-cards padded-right">' + window.JuxCore.escHtml(title) + '</h2>' +
-            // no-padding confirmed live as required: without it the scroller applies its own default
-            // left padding on top of the outer section's padding, misaligning the cards (but not the
-            // title, which sits outside the scroller) ~55px right of every other section on the page.
-            '<div is="emby-scroller" class="padded-top-focusscale padded-bottom-focusscale no-padding" data-centerfocus="true">' +
-            '<div is="emby-itemscontainer" class="itemsContainer scrollSlider focuscontainer-x"></div>' +
-            '</div>' +
-            '</div>';
-        return wrapper.firstElementChild;
-    }
-
-    // -------------------------------------------------------------------------
     // Collection (BoxSet) page sort
     // -------------------------------------------------------------------------
 
@@ -246,8 +97,8 @@
             return;
         }
 
-        // In-flight guard (JuxCore.runInFlight), as in _tryIncludedIn: the button-existence check
-        // above can't see a button a still-pending earlier call has not created yet.
+        // In-flight guard (JuxCore.runInFlight): the button-existence check above can't see a button a
+        // still-pending earlier call has not created yet.
         window.JuxCore.runInFlight(activePage, 'juxCollectionSortPending', itemId, function () {
             return _renderCollectionSort(activePage, userId, itemId);
         });
@@ -256,7 +107,7 @@
     function _renderCollectionSort(activePage, userId, itemId) {
         return window.JuxCore.getItem(userId, itemId).then(function (item) {
             if (!_isBoxSet(item)) {
-                // Final, same reasoning as in _tryIncludedIn: only a collection gets a sort button.
+                // Final: an item's Type never changes, and only a collection gets a sort button.
                 activePage.dataset.juxCollectionSortChecked = itemId;
                 return;
             }
@@ -367,11 +218,9 @@
     // functions directly without a real browser/DOM.
     if (typeof module !== 'undefined' && module.exports) {
         module.exports = {
-            _isSupportedForCollections: _isSupportedForCollections,
             _isBoxSet: _isBoxSet,
             _sortFields: _sortFields,
             _storageKeys: _storageKeys,
-            _buildCollectionsSectionSkeleton: _buildCollectionsSectionSkeleton,
             _currentDetailItemId: window.JuxCore.currentDetailItemId,
             _syncObserver: _syncObserver,
             _resortCollection: _resortCollection

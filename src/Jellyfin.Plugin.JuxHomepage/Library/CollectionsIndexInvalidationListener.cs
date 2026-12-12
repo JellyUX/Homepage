@@ -8,7 +8,7 @@ namespace Jellyfin.Plugin.JuxHomepage.Library;
 
 /// <summary>
 /// Hosted service that invalidates the collections index whenever a collection is created, gains or
-/// loses items, is renamed or is deleted (F-66), so "Included In" reflects the change on the next
+/// loses items, is renamed or is deleted (F-66), so the breadcrumb reflects the change on the next
 /// load instead of after the 24-hour refresh. <see cref="ILibraryManager.ItemUpdated"/> fires for
 /// every item update, so only <see cref="BoxSet"/> updates are kept.
 /// </summary>

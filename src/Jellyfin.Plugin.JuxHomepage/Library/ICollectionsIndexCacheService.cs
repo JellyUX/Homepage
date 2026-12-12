@@ -5,8 +5,8 @@ namespace Jellyfin.Plugin.JuxHomepage.Library;
 
 /// <summary>
 /// Reads and refreshes the on-disk Collections reverse index (item -&gt; collections it belongs to),
-/// global rather than per-user. Moved server-side (TODO_V3.md Phase 4.3) so the "Included In"
-/// feature on an item's detail page (Phase 7.2) never has to scan every BoxSet live per request.
+/// global rather than per-user. Moved server-side (TODO_V3.md Phase 4.3) so the breadcrumb of an
+/// item's detail page never has to scan every BoxSet live per request.
 /// </summary>
 public interface ICollectionsIndexCacheService
 {

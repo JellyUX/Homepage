@@ -2,31 +2,13 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import juxCollections from '../src/Jellyfin.Plugin.JuxHomepage/Web/jux-collections.js';
 
 const {
-    _isSupportedForCollections,
     _isBoxSet,
     _sortFields,
     _storageKeys,
-    _buildCollectionsSectionSkeleton,
     _currentDetailItemId,
     _syncObserver,
     _resortCollection
 } = juxCollections;
-
-describe('_isSupportedForCollections', () => {
-    it('returns true for Movie and Series items', () => {
-        expect(_isSupportedForCollections({ Type: 'Movie' })).toBe(true);
-        expect(_isSupportedForCollections({ Type: 'Series' })).toBe(true);
-    });
-
-    it('returns false for other item types', () => {
-        expect(_isSupportedForCollections({ Type: 'BoxSet' })).toBe(false);
-        expect(_isSupportedForCollections({ Type: 'Episode' })).toBe(false);
-    });
-
-    it('returns false for a nullish item', () => {
-        expect(_isSupportedForCollections(null)).toBe(false);
-    });
-});
 
 describe('_isBoxSet', () => {
     it('returns true only for BoxSet items', () => {
@@ -51,23 +33,6 @@ describe('_storageKeys', () => {
             sort: 'jux-collection-sort-abc-123',
             order: 'jux-collection-order-abc-123'
         });
-    });
-});
-
-describe('_buildCollectionsSectionSkeleton', () => {
-    it('renders an escaped title and an empty items container', () => {
-        const section = _buildCollectionsSectionSkeleton('Included In');
-
-        expect(section.className).toContain('jux-collections-section');
-        expect(section.querySelector('.sectionTitle').textContent).toBe('Included In');
-        const itemsContainer = section.querySelector('.itemsContainer');
-        expect(itemsContainer).not.toBeNull();
-        expect(itemsContainer.children.length).toBe(0);
-    });
-
-    it('escapes the title', () => {
-        const section = _buildCollectionsSectionSkeleton('<script>Alert</script>');
-        expect(section.innerHTML).not.toContain('<script>Alert</script>');
     });
 });
 
@@ -119,23 +84,17 @@ describe('detail page requests (F-09)', () => {
         document.body.innerHTML = '';
     });
 
-    it('sends one getItem for ten mutations on a movie page, shared by Included In and the sort check', async () => {
-        const api = setUpDetailPage('aa01', { Type: 'Movie' }, []);
+    // CPT-04.a: Jellyfin 12 lists the collections of an item itself (COMPAT-07): a movie page in a collection
+    // gets one item read, for the sort check, and neither a collections request nor a JellyUX section.
+    it('reads the item once for ten mutations on a movie page, and asks nothing about its collections', async () => {
+        const api = setUpDetailPage('aa01', { Type: 'Movie' }, [{ CollectionId: 'boxset1' }]);
+        window.JellyfinAPI = { cardBuilder: { getCardsHtml: () => '' }, getPortraitShape: () => 'portrait' };
         _syncObserver();
         await mutateTenTimes();
 
         expect(api.getItem).toHaveBeenCalledTimes(1);
-        expect(api.getJSON).toHaveBeenCalledTimes(1);
-    });
-
-    it('does not resend Included In requests while cardBuilder is missing', async () => {
-        const api = setUpDetailPage('aa02', { Type: 'Movie' }, [{ CollectionId: 'boxset1' }]);
-        _syncObserver();
-        await mutateTenTimes();
-
-        expect(api.getItem).toHaveBeenCalledTimes(1);
-        expect(api.getJSON).toHaveBeenCalledTimes(1);
-        expect(api.getItems).toHaveBeenCalledTimes(1);
+        expect(api.getJSON).not.toHaveBeenCalled();
+        expect(api.getItems).not.toHaveBeenCalled();
         expect(document.querySelector('.jux-collections-section')).toBeNull();
     });
 
@@ -194,39 +153,6 @@ describe('detail page requests (F-09)', () => {
         vi.restoreAllMocks();
     });
 
-    it('inserts one Included In section when a mutation burst runs it again before the first call resolves (in-flight guard)', async () => {
-        setUpDetailPage('aa04', { Type: 'Movie' }, [{ CollectionId: 'boxset1' }]);
-        window.JellyfinAPI = { cardBuilder: { getCardsHtml: () => '' }, getPortraitShape: () => 'portrait' };
-        for (let i = 0; i < 5; i++) {
-            _syncObserver();
-        }
-        await flush();
-        await flush();
-
-        expect(document.querySelectorAll('.jux-collections-section')).toHaveLength(1);
-        expect(document.querySelector('.libraryPage').dataset.juxCollectionsPending).toBeUndefined();
-    });
-
-    it('places Included In at the end of the secondary container when the page has no More Like This (COMPAT-02.c)', async () => {
-        setUpDetailPage('aa07', { Type: 'Movie' }, [{ CollectionId: 'boxset1' }]);
-        window.JellyfinAPI = { cardBuilder: { getCardsHtml: () => '' }, getPortraitShape: () => 'portrait' };
-        _syncObserver();
-        await flush();
-        await flush();
-
-        expect(document.querySelector('.detailPageSecondaryContainer > .jux-collections-section')).not.toBeNull();
-    });
-
-    it('leaves Included In to the native collections section of Jellyfin 12, without asking for it (COMPAT-07)', async () => {
-        const api = setUpDetailPage('aa08', { Type: 'Movie' }, [{ CollectionId: 'boxset1' }],
-            '<div class="detailPageSecondaryContainer"><div id="collectionsCollapsible" class="verticalSection hide"></div></div>');
-        window.JellyfinAPI = { cardBuilder: { getCardsHtml: () => '' }, getPortraitShape: () => 'portrait' };
-        _syncObserver();
-        await mutateTenTimes();
-
-        expect(api.getJSON).not.toHaveBeenCalled();
-        expect(document.querySelector('.jux-collections-section')).toBeNull();
-    });
 });
 
 // BKL-39: a re-sort the server never answers fails after the request delay and keeps the cards shown.

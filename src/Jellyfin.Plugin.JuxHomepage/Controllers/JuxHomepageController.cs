@@ -466,8 +466,8 @@ public class JuxHomepageController : ControllerBase
     }
 
     /// <summary>
-    /// Returns the collections (BoxSets) a single item belongs to (TODO_V3.md Phase 7.2, "Included In"
-    /// on the item detail page). Takes no userId: the answer is scoped to the authenticated user's own
+    /// Returns the collections (BoxSets) a single item belongs to (TODO_V3.md Phase 7.2), which the
+    /// breadcrumb of the item detail page reads. Takes no userId: the answer is scoped to the authenticated user's own
     /// rights (see <see cref="ICollectionsIndexCacheService.GetCollectionsFor(Guid, Jellyfin.Database.Implementations.Entities.User)"/>),
     /// so there is nothing to forge. The underlying <see cref="ICollectionsIndexCacheService"/> (built in Phase 4.3, refreshed
     /// daily by WatchlistDailyRefreshTask) already existed before this endpoint -- this is only a thin

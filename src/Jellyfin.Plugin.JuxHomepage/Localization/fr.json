@@ -81,7 +81,7 @@
   "admin.modules.seriesflatten.label": "Séries à une saison",
   "admin.modules.seriesflatten.help": "Affiche directement les épisodes d'une série à une seule saison sur sa page.",
   "admin.modules.collections.label": "Collections",
-  "admin.modules.collections.help": "Section « Fait partie de » sur les pages de détail, et tri sur les pages de collection.",
+  "admin.modules.collections.help": "Tri sur les pages de collection.",
   "admin.modules.breadcrumb.label": "Fil d'Ariane",
   "admin.modules.breadcrumb.help": "Fil d'Ariane de la bibliothèque dans l'en-tête des pages de détail.",
   "admin.apikeys.title": "Clés API",
@@ -318,7 +318,6 @@
   "client.cardhooks.add": "Ajouter à la watchlist",
   "client.cardhooks.remove": "Retirer de la watchlist",
 
-  "client.collections.includedIn": "Fait partie de",
   "client.collections.sortTitle": "Titre",
   "client.collections.releaseDate": "Date de sortie",
   "client.collections.dateAdded": "Date d’ajout",

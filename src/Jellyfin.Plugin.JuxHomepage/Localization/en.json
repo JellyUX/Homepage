@@ -81,7 +81,7 @@
   "admin.modules.seriesflatten.label": "Single-season series",
   "admin.modules.seriesflatten.help": "Show the episodes of a single-season series directly on its page.",
   "admin.modules.collections.label": "Collections",
-  "admin.modules.collections.help": "\"Included In\" section on detail pages, and sort controls on collection pages.",
+  "admin.modules.collections.help": "Sort controls on collection pages.",
   "admin.modules.breadcrumb.label": "Breadcrumb",
   "admin.modules.breadcrumb.help": "Library breadcrumb in the header of detail pages.",
   "admin.apikeys.title": "API Keys",
@@ -318,7 +318,6 @@
   "client.cardhooks.add": "Add to watchlist",
   "client.cardhooks.remove": "Remove from watchlist",
 
-  "client.collections.includedIn": "Included In",
   "client.collections.sortTitle": "Sort Title",
   "client.collections.releaseDate": "Release Date",
   "client.collections.dateAdded": "Date Added",

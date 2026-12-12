@@ -27,8 +27,8 @@ A modular home screen engine for Jellyfin that replaces the default home page wi
   the plugin catalog no longer lists it. A build made for another Jellyfin version does not work: a
   2.x build for 10.11 left on a Jellyfin 12 server shows empty sections, and the dashboard activity log
   names each section that failed for this reason once JellyUX has tried to read it.
-- **Layouts**: the detail page keeps the collections section Jellyfin has of its own instead of adding
-  the JellyUX one. The tabs (Watchlist, History, Statistics) show in the Modern and Legacy layouts (see
+- **Layouts**: the detail page lists the collections of an item with the section Jellyfin has of its
+  own. The tabs (Watchlist, History, Statistics) show in the Modern and Legacy layouts (see
   [Moving to Jellyfin 12](#moving-to-jellyfin-12)); the TV layout of the web client keeps the native home
   and its native tabs. The breadcrumb of a detail page lies under the
   top bar of the Modern layout. The JellyUX infinite scroll of the movie and series lists of a library
