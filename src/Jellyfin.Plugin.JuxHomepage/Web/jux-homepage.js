@@ -419,6 +419,13 @@
     // Section DOM building
     // -------------------------------------------------------------------------
 
+    // Continue Watching and Next Up refresh as soon as a video stops, as on the native home; every row refreshes
+    // on a user data change, which follows a playback too. Jellyfin Enhanced reads a row that monitors playback
+    // as one of these two, and offers "Remove from Next Up" on its cards.
+    function _dataMonitor(widgetType) {
+        return /^jux\.native\.(continue-watching|next-up)$/.test(widgetType) ? 'videoplayback,markplayed' : 'markplayed';
+    }
+
     function _buildSection(elem, apiClient, userId, userSettings, descriptor, memory, first) {
         var api = window.JellyfinAPI;
         var sectionEl = document.createElement('div');
@@ -474,7 +481,7 @@
         itemsContainer.setAttribute('is', 'emby-itemscontainer');
         itemsContainer.className =
             'itemsContainer scrollSlider focuscontainer-x jux-items-container';
-        itemsContainer.setAttribute('data-monitor', 'videoplayback,markplayed');
+        itemsContainer.setAttribute('data-monitor', _dataMonitor(descriptor.WidgetType));
 
         // Attach native fetch + render hooks
         var shapeFn = _getShapeFn(descriptor.ViewMode);

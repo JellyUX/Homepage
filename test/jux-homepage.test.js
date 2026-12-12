@@ -232,6 +232,23 @@ describe('_buildSection (F-11)', () => {
         expect(sections.map((s) => s.classList.contains('jux-widget-jux-native-next-up'))).toEqual([true, false]);
         expect(sections.map((s) => s.style.order)).toEqual(['', '']);
     });
+
+    // COH-02.a: Jellyfin Enhanced reads a row that monitors playback as Continue Watching or Next Up and
+    // offers "Remove from Next Up" on its cards; jellyfin-web monitors playback on those two rows only.
+    // The other rows still refresh on a user data change, which a playback that ends sends.
+    it('monitors playback on Continue Watching and Next Up only, user data on every row', async () => {
+        const elem = document.createElement('div');
+        const monitor = async (type) => {
+            await juxHomepage._buildSection(elem, {}, 'u', null, { WidgetType: type, DisplayName: type, ViewMode: 'Backdrop' });
+            return elem.lastElementChild.querySelector('.jux-items-container').getAttribute('data-monitor');
+        };
+
+        expect(await monitor('jux.native.continue-watching')).toBe('videoplayback,markplayed');
+        expect(await monitor('jux.native.next-up')).toBe('videoplayback,markplayed');
+        expect(await monitor('jux.admin.genre')).toBe('markplayed');
+        expect(await monitor('jux.native.recently-added-episodes')).toBe('markplayed');
+        expect(await monitor('jux.personalized.because-you-watched')).toBe('markplayed');
+    });
     // KTW-01.a: the same container without the scroller, a banner from 3 slides, cards below.
     it('renders a featured section as a banner in its own container, and as cards under 3 slides', async () => {
         await import('../src/Jellyfin.Plugin.JuxHomepage/Web/jux-featured.js');
@@ -245,7 +262,7 @@ describe('_buildSection (F-11)', () => {
 
         expect(container.closest('[is="emby-scroller"]')).toBeNull();
         expect(container.getAttribute('is')).toBe('emby-itemscontainer');
-        expect(container.getAttribute('data-monitor')).toBe('videoplayback,markplayed');
+        expect(container.getAttribute('data-monitor')).toBe('markplayed');
         expect(container.getItemsHtml([slide(1), slide(2), slide(3)])).toContain('class="jux-featured"');
         // FIAB-01: the cards scroll in a scroller of their own, the container stays the only emby-itemscontainer.
         expect(container.getItemsHtml([slide(1), slide(2)])).toBe('<div is="emby-scroller" class="padded-top-focusscale padded-bottom-focusscale" data-centerfocus="true">' +
